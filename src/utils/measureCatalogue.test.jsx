@@ -255,10 +255,8 @@ it("frontend source contains no embedded Budget measure names or ids", () => {
   //   line above each note, by the same rule (#297);
   // - OBR_DIFFERENCE_POINTS, OBR_PANEL_BASES and NOT_COMPARABLE_SHORT: the
   //   same, as the side panel's short lines, by the same rule.
-  // - CALCULATOR_ONLY_MEASURES and SAVINGS_INCOME_RATES_ID: the savings
-  //   income tax rise, held back from the release and so never in the
-  //   manifest, which the Household calculator always adds to a
-  //   household's request (Vahid and María, 28 October).
+  // - calculatorOnlyMeasures.js: the three stable ids and calculator labels.
+  //   Only those declarations and labels may name a registered measure here.
   // - EXPLAINERS: our published posts on this Budget, their titles linked
   //   from Methodology and their measures linking each card to its post
   //   (an unmodelled card by its own id); a post stays whether or not its
@@ -281,7 +279,15 @@ it("frontend source contains no embedded Budget measure names or ids", () => {
     "utils/measureModelling.js": [/export const MODELLING_NOTE = \{[\s\S]*?\n\};/],
     "utils/singleYear.js": [/^\s*warm_home_discount_top_up: "[^"]*",$/gm],
     "utils/householdPolicyFields.js": [/export const POLICY_FIELDS = \{[\s\S]*?\n\};/],
-    "utils/calculatorOnlyMeasures.js": [/export const SAVINGS_INCOME_RATES_ID = "[a-z_]+";/, /export const CALCULATOR_ONLY_MEASURES = \{[\s\S]*?\n\};/],
+    "utils/calculatorOnlyMeasures.js": [
+      /^export const SAVINGS_INCOME_RATES_ID = "savings_income_rates_up";$/m,
+      /^export const CASH_ISA_LIMIT_ID = "cash_isa_limit_kept";$/m,
+      /^export const MACHINE_GAMES_DUTY_ID = "machine_games_duty_rise";$/m,
+      /^    name: "Savings income tax up",$/m,
+      /^    name: "Cash ISA limit kept at £20,000",$/m,
+      /^    name: "Machine Games Duty up to 25% on higher-stake machines",$/m,
+      /^    phrase: "the cash ISA limit kept at £20,000",$/m,
+    ],
     "utils/explainers.js": [/export const EXPLAINERS = \[[\s\S]*?\n\];/],
     "components/methodology/improvementsText.js": [/export const IMPROVEMENTS_NOTE = \{[\s\S]*?\n\};/],
     "utils/obrDeviationNotes.js": [/export const OBR_DEVIATION_NOTES = \{[\s\S]*?\n\};/, /export const OBR_COMPARISON_BASES = \{[\s\S]*?\n\};/, /export const OBR_DIFFERENCE_POINTS = \{[\s\S]*?\n\};/, /export const OBR_PANEL_BASES = \{[\s\S]*?\n\};/, /export const NOT_COMPARABLE_SHORT = \{[\s\S]*?\n\};/],

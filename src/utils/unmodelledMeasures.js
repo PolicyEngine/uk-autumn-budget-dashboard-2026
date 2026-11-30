@@ -15,6 +15,7 @@
  */
 
 import { SOURCES } from "./sources";
+import { CASH_ISA_LIMIT_ID, MACHINE_GAMES_DUTY_ID, SAVINGS_INCOME_RATES_ID } from "./calculatorOnlyMeasures";
 
 const BUDGET_URL = "https://www.gov.uk/government/publications/budget-2026-document/budget-2026-html";
 
@@ -92,7 +93,7 @@ export const UNMODELLED_POINT_LABELS = ["For a household", "Who it reaches", "Wh
 export const UNMODELLED_MEASURES = [
   {
     id: "savings-income-tax",
-    measureId: "savings_income_rates_up",
+    measureId: SAVINGS_INCOME_RATES_ID,
     order: 1,
     reason: "coming-soon",
     name: "Tax on savings interest up 2 points",
@@ -206,7 +207,7 @@ export const UNMODELLED_MEASURES = [
   },
   {
     id: "machine-games-duty",
-    measureId: "machine_games_duty_rise",
+    measureId: MACHINE_GAMES_DUTY_ID,
     order: 7,
     reason: "data",
     name: "Machine Games Duty up from 20% to 25%",
@@ -232,7 +233,7 @@ export const UNMODELLED_MEASURES = [
   },
   {
     id: "cash-isa-limit",
-    measureId: "cash_isa_limit_kept",
+    measureId: CASH_ISA_LIMIT_ID,
     order: 8,
     reason: "data",
     name: "Cash ISA limit kept at £20,000",
