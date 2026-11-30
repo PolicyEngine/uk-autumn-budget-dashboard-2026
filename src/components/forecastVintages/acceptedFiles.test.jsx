@@ -343,14 +343,14 @@ const WHAT_IT_HOLDS = {
   [`${M}.decimals`]: WORDS,
   [`${M}.outturn_source`]: WORDS,
   [`${M}.forecast_source`]: WORDS,
-  // Checked against Sources by the loader, never shown
-  [`${M}.files`]: UNREAD,
+  // The ONS and HPI provenance determines the outturn credit
+  [`${M}.files`]: WORDS,
   [`${M}.files.garbage`]: UNREAD,
   [`${M}.files.obr`]: UNREAD,
   [`${M}.files.obr.[]`]: UNREAD,
-  [`${M}.files.ons`]: UNREAD,
+  [`${M}.files.ons`]: WORDS,
   [`${M}.files.ons.[]`]: UNREAD,
-  [`${M}.files.hpi`]: UNREAD,
+  [`${M}.files.hpi`]: WORDS,
   [`${M}.outturn`]: FIGURES,
   [`${M}.outturn.{period}`]: FIGURES,
   [`${M}.check`]: WORDS,
@@ -653,7 +653,7 @@ function drawEverything(data, variables) {
             const reasons = [
               `The ${newestLabel} forecast of this measure cannot be drawn in this unit.`,
               "The outturn of this measure cannot be drawn in this unit.",
-              ...(unit === "index" ? ["There is no outturn above zero at the start of this parliament, so no index can be drawn."] : []),
+              ...(unit === "index" ? ["There is no outturn above zero in the base period, so no index can be drawn."] : []),
             ];
             if (!reasons.includes(view.unavailable)) throw new Error(`${where}: unavailable, saying ${JSON.stringify(view.unavailable)}`);
             drawn[viewKey] = { unavailable: view.unavailable };

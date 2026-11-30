@@ -69,7 +69,7 @@ const LAYOUTS = {
   // The view's own subtitle has the forecasts' dates, which a placeholder
   // leaves out
   "outlook:vintages": [
-    { title: "OBR forecasts beside the outturn", subtitle: "The OBR's forecasts beside the ONS outturn. These are the OBR's and the ONS's figures, not PolicyEngine's.", cards: [["lines", "wide"]] },
+    { title: "OBR forecasts beside the outturn", subtitle: "Compare OBR forecasts with ONS and UK House Price Index outturn.", cards: [["lines", "wide"]] },
   ],
   policies: [
     { icon: "fileText", title: "Policies we model", subtitle: "What each policy changes, when, and how we model it.", cards: [["text", "wide"], ["text", "wide"], ["text", "wide"]] },

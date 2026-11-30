@@ -32,10 +32,9 @@ export const GROWTH_AXIS = "% change on a year earlier";
 
 /**
  * What a unit's figures are, as its axis and its button both say: an
- * index names its base period, the start of the parliament in the
- * frequency drawn (calendar years for a quarterly measure's annual
- * totals), and a % change says it is one, in the page's own words
- * whatever the file's; any other unit, the file's axis.
+ * index names its base period in the frequency drawn (calendar years
+ * for a quarterly measure's annual totals). A % change has a standard
+ * label. Other units use the axis label from the file.
  */
 export function unitAxis(variable, unit, parliament, { annual = false } = {}) {
   const spec = variable.units[unit];
@@ -237,11 +236,11 @@ function checkAmount(value, units, { up = false } = {}) {
 }
 
 /**
- * What the build checked a measure's ONS outturn against, in a sentence:
+ * What the build checked a measure's outturn against, in a sentence:
  * the periods, the tolerance every one is within, and the largest gap
  * (largest relative to the value where the tolerance is a share of it).
  */
-export function checkSentence(check, frequency) {
+export function checkSentence(check, frequency, outturnProvider = "ONS") {
   if (!check?.periods?.length) return null;
   const label = (key) => periodLabel(periodIndex(key, frequency), frequency);
   const share = Boolean(check.tolerance_is_share);
@@ -252,7 +251,8 @@ export function checkSentence(check, frequency) {
   const first = label(check.periods[0]);
   const last = label(check.periods[check.periods.length - 1]);
   const gap = checkAmount(Math.abs(check.largest_gap), check.in);
-  const what = check.in.startsWith("% change") ? `ONS outturn's ${check.in}` : "ONS outturn";
+  const outturn = `${outturnProvider} outturn`;
+  const what = check.in.startsWith("% change") ? `${outturn}'s ${check.in}` : outturn;
   return (
     `From ${first} to ${last}, the ${what} is within ${tolerance} of ${check.against}; ` +
     `the largest gap${share ? " relative to the value" : ""} is ${gap}, in ${label(check.largest_gap_period)}.`
@@ -313,7 +313,7 @@ export function buildView(data, variable, { unit, annual = false, showPast = tru
   // or every year's total lost to rounding)
   if (!levels.outturn.size) return { unavailable: "The outturn of this measure cannot be drawn in this unit." };
   const transformed = inUnit(variable, unit, levels, { annual: quarterlyAnnual, start });
-  if (!transformed) return { unavailable: "There is no outturn above zero at the start of this parliament, so no index can be drawn." };
+  if (!transformed) return { unavailable: "There is no outturn above zero in the base period, so no index can be drawn." };
   // The newest forecast in the file is the one drawn bold and labelled at
   // the end: if it cannot be drawn, no older one takes its place
   const newestLabel = measure.vintages[measure.vintages.length - 1].label;
@@ -351,10 +351,16 @@ export function buildView(data, variable, { unit, annual = false, showPast = tru
   const earliest = Math.min(...drawn.map((v) => v.anchor));
   const windowStart = Math.max(0, rows.findIndex((r) => r.x >= earliest - 2 * perYear));
 
+  let outturnProvider = "ONS";
+  if (measure.files?.hpi) {
+    outturnProvider = measure.files.ons.length ? "ONS and UK House Price Index" : "UK House Price Index";
+  }
+
   return {
     unavailable: null,
     frequency,
     measure,
+    outturnProvider,
     unit,
     spec,
     // What the unit does to the figures (notes say it): none where they

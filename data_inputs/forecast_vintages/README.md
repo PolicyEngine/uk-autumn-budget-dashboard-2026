@@ -1,6 +1,6 @@
 # Forecast vintages inputs
 
-The Forecast vintages view (Pre-measures forecast, `?tab=outlook&sub=vintages`) reads `public/data/obr_forecast_vintages.json`. `uk-budget-data forecast-vintages` writes it from the files here (`src/uk_budget_data/forecast_vintages/`), and sets its row in `data_inputs/public_data_review.csv` to pending. It holds no PolicyEngine figures: every value is the OBR's or the ONS's.
+The Forecast vintages view (Pre-measures forecast, `?tab=outlook&sub=vintages`) reads `public/data/obr_forecast_vintages.json`. `uk-budget-data forecast-vintages` writes it from the files here (`src/uk_budget_data/forecast_vintages/`), and sets its row in `data_inputs/public_data_review.csv` to pending. Outputs outside `public/` leave the review list alone. The inputs are OBR forecasts, ONS series and the UK House Price Index.
 
 ```bash
 uv run uk-budget-data forecast-vintages --fetch   # refresh ONS and house prices, then build

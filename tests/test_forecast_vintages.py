@@ -1612,3 +1612,42 @@ def test_the_cli_parses_the_command():
     assert parsed.fetch is False
     assert parsed.output == B.OUTPUT_PATH
     assert parse_args(["forecast-vintages", "--fetch"]).fetch is True
+
+
+@pytest.mark.parametrize(
+    ("destination", "reviewer", "review_path"),
+    [
+        (B.OUTPUT_PATH, "reviewer", B.OUTPUT_PATH.as_posix()),
+        (Path("public/test.json"), "reviewer", "public/test.json"),
+        (Path("scratch/test.json"), "reviewer", None),
+        (B.OUTPUT_PATH, "", None),
+    ],
+)
+def test_cli_updates_review_only_for_public_output(
+    tmp_path, monkeypatch, built, destination, reviewer, review_path
+):
+    from uk_budget_data.forecast_vintages.commands import run_forecast_vintages
+    from uk_budget_data.living_standards import review
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(B, "build", lambda: built)
+    reviews = []
+    monkeypatch.setattr(
+        review, "set_pending", lambda *args: reviews.append(args)
+    )
+    output = tmp_path / destination
+    parsed = parse_args(
+        ["forecast-vintages", "--output", str(output), "--reviewer", reviewer]
+    )
+
+    assert run_forecast_vintages(parsed) == 0
+    assert output.read_bytes() == COMMITTED.read_bytes()
+    if review_path is None:
+        assert reviews == []
+    else:
+        [(path, data, name, _)] = reviews
+        assert (path, data, name) == (
+            review_path,
+            output.read_bytes(),
+            reviewer,
+        )

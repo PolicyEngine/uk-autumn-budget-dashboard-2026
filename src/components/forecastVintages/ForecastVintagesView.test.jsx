@@ -104,14 +104,14 @@ describe("a forecasts file that cannot be shown", () => {
     expect(document.body.textContent).not.toMatch(/£|\d%/);
   });
 
-  it("waits for a forecast after March 2026 to be checked before showing any", async () => {
+  it("explains the March 2026 cutoff when the file holds a later forecast", async () => {
     const data = structuredClone(DATA);
     const vintages = data.variables[0].level.vintages;
     vintages.push({ ...vintages[vintages.length - 1], id: "efo_later", label: "Later", year: 2026, month: 10 });
     vi.stubGlobal("fetch", respond(data));
     const { container } = render(<ForecastVintagesView />);
     expect(await screen.findByText("OBR forecasts are unavailable")).toBeInTheDocument();
-    expect(screen.getByText(/holds a forecast after March 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/covers forecasts through March 2026.*holds a later release/)).toBeInTheDocument();
     expect(container.querySelector(".recharts-surface")).toBeNull();
   });
 });
@@ -317,6 +317,21 @@ describe("the page's text", () => {
     expect(screen.getByText(/^From Q4 2023 to Q3 2025, the ONS outturn's % change on a year earlier is within 1\.5 percentage points/)).toBeInTheDocument();
   });
 
+  it("attributes house price outturn on the chart and in its CSV", async () => {
+    window.history.replaceState({}, "", "/?tab=outlook&sub=vintages&variable=house_prices");
+    saved.length = 0;
+    const { container } = await renderView();
+    const source = "UK House Price Index (outturn), OBR (forecast)";
+    expect(screen.getByText(`Source: ${source}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About this chart" }));
+    expect(await screen.findByText(/the UK House Price Index outturn's % change/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Download chart/ }));
+    fireEvent.click(container.querySelector('.chart-download-item[data-format="csv"]'));
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].content).toContain("House prices: OBR forecasts and UK House Price Index outturn");
+    expect(saved[0].content).toContain(`Source: ${source}`);
+  });
+
   it("lists every source file with its checksum", async () => {
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Sources" }));
@@ -399,7 +414,7 @@ describe("the chart's sentences", () => {
   it("name only the points drawn", () => {
     const view = buildView(DATA, RHDI, { unit: "level" });
     expect(pointsSentence(view)).toBe(
-      "The labelled points are the outturn at the start of this parliament (Q2 2024), the latest outturn (Q2 2026) and the March 2026 forecast at the end of this parliament (Q2 2029).",
+      "The labelled points are the outturn in the base period (Q2 2024), the latest outturn (Q2 2026) and the March 2026 forecast in the comparison period (Q2 2029).",
     );
     expect(pointsSentence({ ...view, points: view.points.slice(1, 2) })).toBe(
       "The labelled points are the latest outturn (Q2 2026).",
@@ -413,7 +428,7 @@ describe("the chart's sentences", () => {
     expect(pointsSentence(view, pointsIn(view.points, before2024))).toBeNull();
     const toLatest = view.rows.filter((r) => r.x <= view.points.find((p) => p.role === "latest").x);
     expect(pointsSentence(view, pointsIn(view.points, toLatest))).toBe(
-      "The labelled points are the outturn at the start of this parliament (Q2 2024) and the latest outturn (Q2 2026).",
+      "The labelled points are the outturn in the base period (Q2 2024) and the latest outturn (Q2 2026).",
     );
   });
 });
@@ -432,7 +447,7 @@ describe("what the notes say of the lines drawn", () => {
   it("say a forecast of levels is drawn as the OBR published it only in its own unit", () => {
     expect(noteOf("employment", { unit: "level" })).toBe("Each forecast is drawn as the OBR published it.");
     expect(noteOf("employment", { unit: "index" })).toBe(
-      "Each forecast is the OBR's published figures, shown as an index of the outturn at the start of this parliament.",
+      "Each forecast is the OBR's published figures, shown as an index of the outturn in the base period.",
     );
     expect(noteOf("employment", { unit: "pct" })).toBe(
       "Each forecast is the OBR's published figures, shown as the % change on a year earlier.",
@@ -444,14 +459,14 @@ describe("what the notes say of the lines drawn", () => {
     expect(noteOf("real_gdp", { unit: "level" })).toBe(GROWTH);
     expect(noteOf("real_gdp", { unit: "pct" })).toBe(`${GROWTH} Each line is then shown as the % change on a year earlier.`);
     expect(noteOf("real_gdp", { unit: "index" })).toBe(
-      `${GROWTH} Each line is then shown as an index of the outturn at the start of this parliament.`,
+      `${GROWTH} Each line is then shown as an index of the outturn in the base period.`,
     );
     expect(noteOf("rhdi_per_person", { unit: "level" })).toBe(`${INDEX} Each line is then shown at an annual rate (times four).`);
     expect(noteOf("rhdi_per_person", { unit: "level", annual: true })).toBe(
       `${INDEX} Each line is then shown as calendar-year totals.`,
     );
     expect(noteOf("rhdi_per_person", { unit: "index", annual: true })).toBe(
-      `${INDEX} Each line is then shown as calendar-year totals, then as an index of the outturn at the start of this parliament.`,
+      `${INDEX} Each line is then shown as calendar-year totals, then as an index of the outturn in the base period.`,
     );
   });
 
@@ -499,7 +514,7 @@ describe("what the notes say of the lines drawn", () => {
   it("name the earliest forecast in the file in the subtitle", async () => {
     await renderView();
     expect(earliestForecast(DATA)).toBe("June 2010");
-    expect(screen.getByText(/^The OBR's forecasts from June 2010 to March 2026, beside the ONS outturn\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Compare OBR forecasts from June 2010 to March 2026 with ONS and UK House Price Index outturn\./)).toBeInTheDocument();
     cleanup();
     resetForecastVintages();
     const later = JSON.parse(TEXT);
@@ -510,7 +525,7 @@ describe("what the notes say of the lines drawn", () => {
     }
     vi.stubGlobal("fetch", respond(later));
     render(<ForecastVintagesView />);
-    expect(await screen.findByText(/^The OBR's forecasts from March 2011 to March 2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Compare OBR forecasts from March 2011 to March 2026/)).toBeInTheDocument();
   });
 });
 

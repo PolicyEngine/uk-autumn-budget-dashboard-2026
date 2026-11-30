@@ -51,9 +51,8 @@ UNITS = ("level", "index", "pct")
 FREQUENCIES = ("calendar", "fiscal", "quarterly")
 MAX_DECIMALS = 6
 
-# This parliament: from the quarter (year, fiscal year) before the July
-# 2024 general election to the last complete quarter (year, fiscal year)
-# before the next one must be held.
+# Chart comparison periods in the published design. Annual points use
+# the calendar and fiscal years containing the chosen quarterly points.
 PARLIAMENT = {
     "start": {"quarterly": "2024Q2", "calendar": 2024, "fiscal": "2024-25"},
     "end": {"quarterly": "2029Q2", "calendar": 2029, "fiscal": "2029-30"},

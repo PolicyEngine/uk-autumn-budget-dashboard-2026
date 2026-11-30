@@ -1,12 +1,7 @@
-// The forecast vintages view: for each of the OBR's headline measures,
-// the OBR's forecasts since June 2010 beside the ONS outturn, each earlier
-// forecast drawn from its launch period and the newest from the latest
-// outturn it reaches. It reads
-// public/data/obr_forecast_vintages.json (utils/forecastVintages/load.js),
-// which holds only the OBR's forecasts and the ONS's outturn: no
-// PolicyEngine figure is shown here. A file that cannot be read, or that
-// holds a forecast after the newest this view shows, leaves the view
-// unavailable; it never shows zero in its place.
+// Plots OBR forecasts beside outturn from ONS and the UK House Price
+// Index. Growth and index forecasts use outturn at their anchor. A file
+// that cannot be read or contains a later release leaves the view
+// unavailable (utils/forecastVintages/load.js).
 //
 // It is the Pre-measures forecast view's Forecast vintages sub-tab
 // (livingStandards/LivingStandardsTab, ?tab=outlook&sub=vintages), and is
@@ -38,7 +33,9 @@ export const DEFAULT_VARIABLE = "rhdi_per_person";
 
 const NEWEST_LABEL = vintageLabel(NEWEST_SHOWN);
 
-export const SOURCE_LINE = "ONS (outturn), OBR (forecast)";
+function sourceLine(view) {
+  return `${view.outturnProvider} (outturn), OBR (forecast)`;
+}
 
 // How each kind of OBR forecast is drawn (utils/forecastVintages/transforms.js)
 const DRAWN = {
@@ -52,7 +49,7 @@ const DRAWN = {
 const SHOWN_AS = {
   annual: "as calendar-year totals",
   annualised: "at an annual rate (times four)",
-  index: "as an index of the outturn at the start of this parliament",
+  index: "as an index of the outturn in the base period",
   growth: "as the % change on a year earlier",
 };
 
@@ -87,9 +84,9 @@ export function startsSentence(rules, frequency, annual, { reanchored = false, e
 }
 
 const POINT_NAMES = {
-  start: (view) => `the outturn at the start of this parliament (${view.label(view.start)})`,
+  start: (view) => `the outturn in the base period (${view.label(view.start)})`,
   latest: (view, p) => `the latest outturn (${view.label(p.x)})`,
-  end: (view) => `the ${view.newest.label} forecast at the end of this parliament (${view.label(view.end)})`,
+  end: (view) => `the ${view.newest.label} forecast in the comparison period (${view.label(view.end)})`,
 };
 
 /** "A", "A and B", "A, B and C". */
@@ -120,7 +117,7 @@ export function cardNotes(variable, view, { showPast }) {
       `The ${newest.label} forecast starts from the latest outturn it reaches, ${view.label(newest.anchor)}, and is carried on from there by its own ${measure.kind === "index" ? "index" : "growth"}.`,
     undrawn.length > 0 &&
       `${listOf(undrawn)} ${undrawn.length > 1 ? "forecasts" : "forecast"} cannot be drawn in this view, so ${undrawn.length > 1 ? "they are" : "it is"} left out.`,
-    checkSentence(measure.check, variable.frequency),
+    checkSentence(measure.check, variable.frequency, view.outturnProvider),
     view.unit === "level" &&
       view.spec.annualise === true &&
       `In ${view.spec.label}, each quarter's amount is shown at an annual rate (times four); with A, each calendar year is the total of its four quarters.`,
@@ -146,9 +143,9 @@ export function csvFigure(value) {
 export function vintageCsv({ title, units, view, rows, notes = [] }) {
   const keys = [OUTTURN_KEY, ...view.vintages.map((v) => v.key)];
   return buildChartCsv({
-    title: `${title}: OBR forecasts and ONS outturn`,
+    title: `${title}: OBR forecasts and ${view.outturnProvider} outturn`,
     units,
-    source: SOURCE_LINE,
+    source: sourceLine(view),
     columns: [
       { key: "period", label: "Period" },
       { key: OUTTURN_KEY, label: "Outturn" },
@@ -263,7 +260,7 @@ function VintageCard({ data, variable, variableOptions, onVariable }) {
 
   if (view.unavailable) {
     return (
-      <LsCard title={variable.label} icon="trend" summary={`Source: ${SOURCE_LINE}`} controls={controls}>
+      <LsCard title={variable.label} icon="trend" controls={controls}>
         <div className="chart-plot">
           <UnavailableNotice reason={view.unavailable} />
         </div>
@@ -271,6 +268,7 @@ function VintageCard({ data, variable, variableOptions, onVariable }) {
     );
   }
 
+  const source = sourceLine(view);
   const shownRows = view.rows.slice(range[0], range[1] + 1);
   const newest = view.vintages[view.vintages.length - 1];
   const earlier = view.vintages.length > 1;
@@ -288,12 +286,12 @@ function VintageCard({ data, variable, variableOptions, onVariable }) {
     <LsCard
       title={variable.label}
       icon="trend"
-      summary={`Source: ${SOURCE_LINE}`}
+      summary={`Source: ${source}`}
       controls={controls}
       about={about}
       notes={notes}
-      source={`${SOURCE_LINE}. Each file, with its address and SHA-256 checksum, is listed under Sources below.`}
-      sourceText={SOURCE_LINE}
+      source={`${source}. Each file, with its address and SHA-256 checksum, is listed under Sources below.`}
+      sourceText={source}
       download={{ filename: `obr-forecasts-${variable.id}-${unit}`, csv, legendItems: legendItems(view, showPast) }}
     >
       <VintageChart
@@ -337,7 +335,7 @@ function SourceList({ sources }) {
           </li>
         ))}
       </ul>
-      <h4>ONS outturn</h4>
+      <h4>Outturn</h4>
       <ul className="fv-sources">
         {sources.ons.map((s) => (
           <li key={s.cdid}>
@@ -399,7 +397,7 @@ function ForecastsView({ data, active, related }) {
     <div className="results-container fv-view">
       <SectionHeading
         title="OBR forecasts beside the outturn"
-        subtitle={`The OBR's forecasts from ${earliestForecast(data)} to ${NEWEST_LABEL}, beside the ONS outturn. These are the OBR's and the ONS's figures, not PolicyEngine's.`}
+        subtitle={`Compare OBR forecasts from ${earliestForecast(data)} to ${NEWEST_LABEL} with ONS and UK House Price Index outturn.`}
       />
       <section id="forecasts-chart" className="report-section ls-section">
         <div className="charts-grid">
@@ -468,7 +466,7 @@ export default function ForecastVintagesView({ active = true, related }) {
     return (
       <UnavailableNotice reason="OBR forecasts are unavailable">
         <p>
-          The forecasts file holds a forecast after {NEWEST_LABEL}, which this view shows once it has been checked.
+          This view covers forecasts through {NEWEST_LABEL}. The forecasts file holds a later release.
         </p>
       </UnavailableNotice>
     );
@@ -481,9 +479,8 @@ export default function ForecastVintagesView({ active = true, related }) {
     );
   }
   // The outlook tab's downloads say "Current law (before the Budget
-  // policies)" (App's downloadContext); these are the OBR's and the ONS's
-  // figures, each forecast under the policy of its own time, so theirs
-  // name no policies
+  // policies)" (App's downloadContext). Each vintage belongs to its own
+  // policy context, so these downloads have no policy label.
   return (
     <DownloadContext.Provider value={NO_POLICIES}>
       <ForecastsView data={data} active={active} related={related} />

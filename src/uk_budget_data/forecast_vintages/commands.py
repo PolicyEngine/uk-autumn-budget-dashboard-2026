@@ -16,8 +16,8 @@ def add_forecast_vintages_parser(subparsers) -> None:
     parser = subparsers.add_parser(
         "forecast-vintages",
         help=(
-            "Write public/data/obr_forecast_vintages.json: every OBR "
-            "forecast since June 2010 beside ONS outturn"
+            "Write public/data/obr_forecast_vintages.json: OBR forecasts "
+            "through March 2026 beside ONS and UK House Price Index outturn"
         ),
     )
     parser.add_argument(
@@ -38,7 +38,7 @@ def add_forecast_vintages_parser(subparsers) -> None:
         "--reviewer",
         default=DEFAULT_REVIEWER,
         help=(
-            "Who decides the pending review of the rewritten file "
+            "Who decides the pending review of a file written under public/ "
             f"(default: {DEFAULT_REVIEWER}); --reviewer '' leaves "
             "data_inputs/public_data_review.csv alone"
         ),
@@ -84,18 +84,19 @@ def run_forecast_vintages(parsed: argparse.Namespace) -> int:
                 f"largest gap {check['largest_gap']} "
                 f"({check['largest_gap_period']})"
             )
-    if not parsed.reviewer:
-        console.print(
-            "[yellow]Review row not updated: the public-file checks fail "
-            "until it is.[/yellow]"
-        )
+    output = parsed.output.resolve()
+    if not parsed.reviewer or not output.is_relative_to(
+        Path("public").resolve()
+    ):
+        console.print("Review row left unchanged.")
         return 0
+    public_path = output.relative_to(Path.cwd()).as_posix()
     from uk_budget_data.forecast_vintages.sources import EFO_TABLES
     from uk_budget_data.living_standards.review import set_pending
 
     ons = doc["meta"]["sources"]["ons"]
     set_pending(
-        parsed.output.as_posix(),
+        public_path,
         text.encode(),
         parsed.reviewer,
         (
@@ -112,6 +113,6 @@ def run_forecast_vintages(parsed: argparse.Namespace) -> int:
         ),
     )
     console.print(
-        f"Review row for {parsed.output} set to pending ({parsed.reviewer})"
+        f"Review row for {public_path} set to pending ({parsed.reviewer})"
     )
     return 0

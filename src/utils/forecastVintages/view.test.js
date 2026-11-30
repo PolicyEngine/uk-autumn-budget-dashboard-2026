@@ -584,6 +584,14 @@ describe("axes and formats", () => {
     expect(formatterFor(variable("current_budget"), "pct", variable("current_budget").share)(-1.24)).toBe("-1.2%");
   });
 
+  it("attributes outturn from the source files, even if the measure has a different id", () => {
+    const hpi = structuredClone(variable("house_prices"));
+    hpi.id = "uk_hpi";
+    expect(buildView(DATA, hpi, { unit: "pct" }).outturnProvider).toBe("UK House Price Index");
+    hpi.level.files.ons.push("ABMI");
+    expect(buildView(DATA, hpi, { unit: "pct" }).outturnProvider).toBe("ONS and UK House Price Index");
+  });
+
   it("keep the outturn under its own key", () => {
     const view = buildView(DATA, variable("cpi"), { unit: "pct" });
     expect(view.rows.some((r) => OUTTURN_KEY in r)).toBe(true);
@@ -784,7 +792,7 @@ describe("an index or a % change", () => {
       v.level.outturn["2024Q2"] = value;
       expect(forecastVintagesProblem(data)).toBeNull();
       expect(buildView(data, v, { unit: "index" }).unavailable).toBe(
-        "There is no outturn above zero at the start of this parliament, so no index can be drawn.",
+        "There is no outturn above zero in the base period, so no index can be drawn.",
       );
     }
   });

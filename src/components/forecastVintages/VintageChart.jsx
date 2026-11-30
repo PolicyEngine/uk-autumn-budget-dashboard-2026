@@ -1,4 +1,4 @@
-// The OBR forecasts chart: the ONS outturn as a solid line, each earlier
+// The OBR forecasts chart: outturn as a solid line, each earlier
 // OBR forecast as a thin dashed line from where it was made, the newest
 // forecast as a bold dashed line, the start, latest and end points
 // labelled, and a brush under the x axis to choose the periods shown.
