@@ -1,5 +1,29 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { UNMODELLED_MEASURES, UNMODELLED_POINT_LABELS } from "./unmodelledMeasures";
+import { parseDashboardCsv } from "./loadDashboard";
+import { COSTING_YEARS, UNMODELLED_MEASURES, UNMODELLED_POINT_LABELS } from "./unmodelledMeasures";
+
+it("matches every unmodelled costing to Treasury Table 6.1", () => {
+  const rows = parseDashboardCsv(readFileSync("data_inputs/treasury/sources/AB2026-T6.1.csv", "utf8"));
+  const sourceValues = new Map(rows.map(({ row_id, fiscal_year, value_bn }) => [
+    `${row_id}:${fiscal_year}`,
+    value_bn,
+  ]));
+
+  for (const { id, costings } of UNMODELLED_MEASURES) {
+    for (const { row, values } of costings) {
+      expect(values, `${id}, Table 6.1 row ${row}`).toHaveLength(COSTING_YEARS.length);
+      for (const [index, year] of COSTING_YEARS.entries()) {
+        const context = `${id}, Table 6.1 row ${row}, ${year}`;
+        const valueBn = sourceValues.get(`${row}:${year}`);
+        // Shift the source decimal before converting to a floating-point £m value.
+        const valueM = Number(`${valueBn}e3`);
+        expect(Number.isFinite(valueM), `${context}: invalid source value ${valueBn}`).toBe(true);
+        expect(values[index], `${context} (£m)`).toBe(valueM);
+      }
+    }
+  }
+});
 
 // Short card text (Vahid, 29 Oct: "bullets, not long paragraphs"): a
 // one-line summary and one short labelled point each for what changes, who
