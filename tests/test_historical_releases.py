@@ -397,9 +397,18 @@ def test_both_public_gates_require_historical_artifacts_to_be_listed(
         text=True,
         check=True,
     )
-    expected = f"{stray.relative_to(root)}: no listed manifest entry names it"
-    assert problems == [expected]
-    assert json.loads(result.stdout) == [expected]
+    reconciliation = (
+        event_world.data_root
+        / manifest.measures[KEY].artifact
+        / "reconciliation.json"
+    )
+    assert reconciliation.is_file()
+    expected = sorted(
+        f"{path.relative_to(root)}: no listed manifest entry names it"
+        for path in (stray, reconciliation)
+    )
+    assert sorted(problems) == expected
+    assert sorted(json.loads(result.stdout)) == expected
 
 
 def test_a_past_event_publishes_from_its_own_root(event_world):
