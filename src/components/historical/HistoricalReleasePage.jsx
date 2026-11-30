@@ -205,13 +205,14 @@ function NotModelledList({ rows }) {
 function HistoricalObrTable({ rows, budgetary, selectedPolicies, selectedYear }) {
   const catalogue = useMeasureCatalogue();
   const pair = rows.find((row) => row.pair)?.pair;
-  const measures = catalogue.displayable.filter((measure) => selectedPolicies.includes(measure.id));
-  const lines = measures.map((measure) => {
-    const obr = rows.find((row) => row.id === measure.id && row.year === selectedYear);
-    const own = budgetary.find((row) => row.reform_id === measure.id && Number(row.year) === selectedYear);
-    const value = own && own.value !== "" && Number.isFinite(Number(own.value)) ? Number(own.value) : null;
-    return { measure, obr, value };
-  });
+  const obrById = new Map(rows.filter((row) => row.year === selectedYear).map((row) => [row.id, row]));
+  const lines = catalogue.measures
+    .filter((measure) => measure.displayable ? selectedPolicies.includes(measure.id) : obrById.has(measure.id))
+    .map((measure) => {
+      const own = budgetary.find((row) => row.reform_id === measure.id && Number(row.year) === selectedYear);
+      const value = own && own.value !== "" && Number.isFinite(Number(own.value)) ? Number(own.value) : null;
+      return { measure, obr: obrById.get(measure.id), value };
+    });
   if (!lines.length) return null;
   return (
     <div className="historical-obr">
@@ -262,7 +263,11 @@ function HistoricalObrTable({ rows, budgetary, selectedPolicies, selectedYear })
 
 function HistoricalDashboard({ release, published, views }) {
   const catalogue = useMeasureCatalogue();
-  const years = useMemo(() => releaseYears(catalogue), [catalogue]);
+  const figureYears = useMemo(() => releaseYears(catalogue), [catalogue]);
+  const years = useMemo(
+    () => figureYears.length ? figureYears : [...new Set(views.obr.value?.map((row) => row.year))].sort((a, b) => a - b),
+    [figureYears, views.obr.value],
+  );
   const [selectedPolicies, setSelectedPolicies] = useState(() => catalogue.displayable.map((measure) => measure.id));
   const [selectedYear, setSelectedYear] = useState(() => years[0]);
   const pair = releasePair(catalogue.manifest);
@@ -327,9 +332,9 @@ function HistoricalDashboard({ release, published, views }) {
             : <UnavailableNotice reason="The coverage of this event is unavailable"><p>{views.coverage.error}</p></UnavailableNotice>}
         </section>
 
-        {selectedPolicies.length === 0 || years.length === 0 ? (
+        {selectedPolicies.length === 0 || figureYears.length === 0 ? (
           <div className="empty-state">
-            <p>{years.length === 0 ? "No figures for this event are published yet." : "Select measures to see their impact."}</p>
+            <p>{figureYears.length === 0 ? "No figures for this event are published yet." : "Select measures to see their impact."}</p>
           </div>
         ) : (
           <div className="results-container">
@@ -344,11 +349,6 @@ function HistoricalDashboard({ release, published, views }) {
                 The net impact is the sum of the measures, each costed on its
                 own against today's law, not one run of the whole event.
               </p>
-              <Disclosure id="obr-comparison" inCard title="Compare with the OBR's costing" contentClassName="obr-content">
-                {views.obr.value
-                  ? <HistoricalObrTable rows={views.obr.value} budgetary={published.budgetary} selectedPolicies={selectedPolicies} selectedYear={selectedYear} />
-                  : <UnavailableNotice reason="The OBR comparison is unavailable"><p>{views.obr.error}</p></UnavailableNotice>}
-              </Disclosure>
             </section>
 
             <SectionHeading title="Households by income" subtitle="How net income changes across the income distribution in the selected year." />
@@ -359,6 +359,16 @@ function HistoricalDashboard({ release, published, views }) {
               </div>
             </section>
           </div>
+        )}
+
+        {years.length > 0 && (
+          <section className="report-section">
+            <Disclosure id="obr-comparison" inCard title="Compare with the OBR's costing" contentClassName="obr-content">
+              {views.obr.value
+                ? <HistoricalObrTable rows={views.obr.value} budgetary={published.budgetary} selectedPolicies={selectedPolicies} selectedYear={selectedYear} />
+                : <UnavailableNotice reason="The OBR comparison is unavailable"><p>{views.obr.error}</p></UnavailableNotice>}
+            </Disclosure>
+          </section>
         )}
 
         <SectionHeading title="Measures" subtitle="What each modelled measure does, and the measures this page does not model." />

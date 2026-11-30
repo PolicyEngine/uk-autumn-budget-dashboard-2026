@@ -2,15 +2,14 @@ import { artifactSha256, jcsSha256, sha256Hex } from "./digest";
 import { loadManifest } from "./load";
 import { assertRelease, dataRoot, DEFAULT_RELEASE, releaseFor } from "./release";
 import { parseCsv } from "./csv";
-import { AREA_PROVENANCE_FILE, assertAreaProvenance, assertAreaReceipt, assertAreaRows } from "./area";
+import { AREA_PROVENANCE_FILE, areaReceiptTarget, assertAreaProvenance, assertAreaReceipt, assertAreaRows } from "./area";
 
 export const RELEASE_INDEX_FILE = "release-index.json";
 export const RELEASE_INDEX_SCHEMA = "uk-budget-release-index/v1";
 // As FLAT_VIEW_FILES in uk_budget_data/publication/release_index.py: the
 // flat files a view may read, results by area only. Every other figure comes
-// from a receipt-verified artifact. obr_comparison.csv is never bound (it
-// holds last year's costings under reused ids): the comparison with the
-// official costings reads official_costings.json (officialCostings.js).
+// from a receipt-verified artifact. The comparison with the official
+// costings reads official_costings.json (officialCostings.js).
 export const FLAT_VIEW_FILES = Object.freeze(["constituency.csv", "regional.csv"]);
 // As HISTORICAL_FLAT_VIEW_FILES there: a past event's flat views, its
 // coverage, the measures it does not model and its own OBR comparison.
@@ -114,11 +113,13 @@ export async function loadVerifiedFlat(fileName, catalogue, { basePath = process
     provenance = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(provenanceBytes));
     assertAreaProvenance(provenance, manifest, files, aliases);
     await Promise.all(Object.values(provenance.reforms).map(async (record) => {
-      const receiptResponse = await fetchImpl(`${root}/${record.artifact}/receipt.json`, { signal });
+      // v1: the artifact the area run read; v2: the entry's current one
+      const target = areaReceiptTarget(provenance, record, manifest);
+      const receiptResponse = await fetchImpl(`${root}/${target.artifact}/receipt.json`, { signal });
       if (!receiptResponse.ok) throw new Error("Approved area receipt is unavailable");
       const receipt = await receiptResponse.json();
-      if (await artifactSha256(receipt) !== record.artifact_sha256) throw new Error("Area provenance receipt differs from the approved artifact");
-      assertAreaReceipt(record, receipt);
+      if (await artifactSha256(receipt) !== target.artifactSha256) throw new Error("Area provenance receipt differs from the approved artifact");
+      assertAreaReceipt(record, receipt, provenance.schema);
     }));
   }
   if (!Object.hasOwn(files, fileName)) throw new Error(`${fileName} is unavailable in this snapshot`);

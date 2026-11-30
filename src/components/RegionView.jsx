@@ -23,7 +23,9 @@ import { REGIONS } from "../utils/geography/regions";
 import {
   choiceLabel,
   choiceMeasureNames,
-  chooseReform,
+  chooseSelectionReform,
+  selectionNotPublished,
+  selectionPackageKey,
 } from "../utils/geography/selection";
 import { REGION_VIEW_ID, viewState } from "../utils/geography/view";
 import { fiscalYearLabel } from "../utils/publication/format";
@@ -86,13 +88,15 @@ function RegionView({ selectedPolicies = [], selectedYear = DEFAULT_DISPLAY_YEAR
   const titleId = useId();
   const captionId = useId();
 
-  const { combinedId } = useMeasureCatalogue();
-  const choice = chooseReform({
+  // The header's selection: one policy's own run, or the published
+  // combined run of exactly the selected policies, else a notice
+  const { manifest } = useMeasureCatalogue();
+  const choice = chooseSelectionReform({
     selectedIds: selectedPolicies,
-    // The package is every measure the page can show, held ones excluded
     policyIds: policies.filter((policy) => policy.displayable !== false).map((policy) => policy.id),
     reforms: regional.table?.reforms ?? [],
-    packageId: combinedId,
+    packageKey: selectionPackageKey(manifest, selectedPolicies),
+    reason: selectionNotPublished("Regional"),
   });
   const view = viewState({
     data: regional,
@@ -149,8 +153,8 @@ function RegionView({ selectedPolicies = [], selectedYear = DEFAULT_DISPLAY_YEAR
           </h3>
           <p className="chart-description">
             The average change in household net income in each region and
-            nation, with its 90% interval. Figures are rounded to the precision
-            the data supports, and some are not published, to protect survey
+            nation, with its 90% interval. We round figures to the precision
+            the data supports, and withhold some, to protect survey
             respondents' confidentiality.
           </p>
         </div>
@@ -227,8 +231,8 @@ function RegionView({ selectedPolicies = [], selectedYear = DEFAULT_DISPLAY_YEAR
           </div>
           <p className="region-note">
             Approximate figures rest on few survey households, and their
-            intervals understate the uncertainty. Figures marked not
-            published are withheld to protect survey respondents'
+            intervals understate the uncertainty. Where a row says not
+            published, we withhold its figure to protect survey respondents'
             confidentiality.
           </p>
           <div className="card-logo">

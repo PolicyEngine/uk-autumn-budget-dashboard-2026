@@ -4,7 +4,10 @@
 // zero line, sorted by size, the value at the bar's end; then every selected
 // measure with no change that year, as a row with no bar, "No change" and
 // why (noPovertyEffectReason), so no selected measure goes missing; a small
-// non-zero change keeps its bar ("under 0.001pp"). "Year by year": a compact table of
+// non-zero change keeps its bar ("under 0.001pp"), coloured by direction
+// only (the bar's length already shows its size): a fall in poverty or
+// inequality in the gain colour, a rise in the loss colour, as the other
+// charts use them, with a small key under the bars. "Year by year": a compact table of
 // measures by years, each cell shaded by size and sign (for poverty, a fall
 // in the gain colour and a rise in the loss colour; for inequality, one
 // neutral colour, as a change in inequality is no household's gain or loss)
@@ -13,9 +16,14 @@
 import { CHART_LOGO } from "../utils/chartLogo";
 import MeasureRowLabel from "./MeasureRowLabel";
 import { useMeasureCatalogue } from "../utils/measureCatalogue";
-import { fiscalYearTick, shortFiscalYearTick } from "../utils/chartTheme";
+import { CHART_COLOURS, fiscalYearTick, shortFiscalYearTick } from "../utils/chartTheme";
+
+// A bar's colour by direction: a fall (better) in the gain colour, a rise
+// (worse) in the loss colour
+export const directionColour = (value) => (value < 0 ? CHART_COLOURS.gain : CHART_COLOURS.loss);
 import { useDisplayYears } from "../utils/displayYears";
 import { noPovertyEffectReason } from "../utils/legendMembership";
+import { POVERTY_FIGURES_SHOWN } from "../utils/povertyFigures";
 import "./MeasureEffectsView.css";
 
 export const EFFECT_VIEWS = [
@@ -57,12 +65,26 @@ export default function MeasureEffectsView({ byMeasure, metric, selectedYear, vi
   const { rows, none } = view === "years" ? yearsEffects(byMeasure, selectedYear) : yearEffects(byMeasure, selectedYear);
   // Why a measure changes nothing this year, in the metric's terms
   const fallback = metric.choices === "inequality" ? "no change in inequality" : "no one crosses the poverty line";
-  const reasonOf = (m) =>
-    noPovertyEffectReason(byId?.get(m.id) ?? { id: m.id, name: m.fullName ?? m.name }, selectedYear, fallback);
+  const reasonOf = (m) => {
+    const reason = noPovertyEffectReason(byId?.get(m.id) ?? { id: m.id, name: m.fullName ?? m.name }, selectedYear, fallback);
+    // While the poverty figures are withheld (povertyFigures.js), the
+    // inequality chart's reasons never mention poverty ("not counted in
+    // poverty income")
+    return metric.choices === "inequality" && !POVERTY_FIGURES_SHOWN && /poverty/i.test(reason) ? fallback : reason;
+  };
   const max = Math.max(
     1e-12,
     ...rows.flatMap((m) => (view === "years" ? m.points.map((p) => Math.abs(p.value ?? 0)) : [Math.abs(m.value)])),
   );
+  // Each bar by direction only, for poverty and inequality alike: a fall in
+  // the gain colour, a rise in the loss colour. The measure's own colour is
+  // its icon by the name
+  const barColours = view === "years" ? [] : rows.map((m) => directionColour(m.value));
+  const noun = metric.choices === "inequality" ? "inequality" : "poverty";
+  const key = [
+    rows.some((m) => m.value < 0) && { key: "fall", label: `Lowers ${noun}`, colour: CHART_COLOURS.gain },
+    rows.some((m) => m.value > 0) && { key: "rise", label: `Raises ${noun}`, colour: CHART_COLOURS.loss },
+  ].filter(Boolean);
   const anyNegative = view !== "years" && rows.some((m) => m.value < 0);
   const anyPositive = view !== "years" && rows.some((m) => m.value > 0);
   // The zero line: at the left when every bar goes one way, centred when both
@@ -91,7 +113,7 @@ export default function MeasureEffectsView({ byMeasure, metric, selectedYear, vi
             <tbody>
               {rows.map((m) => (
                 <tr key={m.id}>
-                  <th scope="row" title={m.fullName ?? m.name}>
+                  <th scope="row">
                     <MeasureRowLabel measure={byId?.get(m.id) ?? { id: m.id, name: m.fullName ?? m.name, color: m.colour }} name={m.name} colour={m.colour} />
                   </th>
                   {years.map((year) => {
@@ -126,12 +148,12 @@ export default function MeasureEffectsView({ byMeasure, metric, selectedYear, vi
                 tabIndex={0}
                 aria-label={`${m.fullName ?? m.name}: ${signed(m.value)}`}
               >
-                <span className="mev-label" role="rowheader" title={m.fullName ?? m.name}>
+                <span className="mev-label" role="rowheader">
                   <MeasureRowLabel measure={byId?.get(m.id) ?? { id: m.id, name: m.fullName ?? m.name, color: m.colour }} name={m.name} colour={m.colour} />
                 </span>
                 <span className="mev-track" role="cell">
                   <span className="mev-zero" style={{ left: `${zero}%` }} />
-                  <span className="mev-bar" style={{ left: `${left}%`, width: `${Math.max(width, 0.6)}%`, background: m.colour }} />
+                  <span className="mev-bar" style={{ left: `${left}%`, width: `${Math.max(width, 0.6)}%`, background: barColours[index] }} />
                 </span>
                 <span className="mev-value row-band-value" role="cell">
                   {signed(m.value)}
@@ -147,7 +169,7 @@ export default function MeasureEffectsView({ byMeasure, metric, selectedYear, vi
               tabIndex={0}
               aria-label={`${m.fullName ?? m.name}: ${m.value === null ? "not published" : `no change, ${reasonOf(m)}`}`}
             >
-              <span className="mev-label" role="rowheader" title={m.fullName ?? m.name}>
+              <span className="mev-label" role="rowheader">
                 <MeasureRowLabel measure={byId?.get(m.id) ?? { id: m.id, name: m.fullName ?? m.name, color: m.colour }} name={m.name} colour={m.colour} />
               </span>
               {/* No bar: "No change" and why, across the track and value columns */}
@@ -159,6 +181,16 @@ export default function MeasureEffectsView({ byMeasure, metric, selectedYear, vi
             </div>
           ))}
         </div>
+      )}
+      {view !== "years" && key.length > 0 && (
+        <ul className="mev-key" aria-label="Bar colours">
+          {key.map((item) => (
+            <li key={item.key}>
+              <span className="mev-key-swatch" style={{ background: item.colour }} aria-hidden="true" />
+              {item.label}
+            </li>
+          ))}
+        </ul>
       )}
       <div className="mev-logo">
         {/* eslint-disable-next-line @next/next/no-img-element */}

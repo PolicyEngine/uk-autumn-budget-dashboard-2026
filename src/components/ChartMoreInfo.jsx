@@ -8,6 +8,7 @@ import useMeasureRevenue from "../hooks/useMeasureRevenue";
 import { inForceShort, zeroReason } from "../utils/legendMembership";
 import { policyDetailsFor, shortNameOf } from "../utils/policyDetails";
 import { openPopulationSub, populationSubHref } from "../utils/populationSub";
+import { PolicyLink } from "../utils/methodLink";
 
 const fiscalYear = (year) => `${year}-${String(year + 1).slice(-2)}`;
 
@@ -33,7 +34,7 @@ function EmployerReason({ id, year }) {
     <>
       employers pay less National Insurance (
       {revenue !== null && <>about £{Math.abs(revenue).toFixed(1)}bn in {fiscalYear(year)}; </>}
-      see {finances}), and wages are held fixed in the model
+      see {finances}), and the model keeps wages fixed
     </>
   );
 }
@@ -41,10 +42,10 @@ function EmployerReason({ id, year }) {
 /**
  * The selected policies that are £0 for households in the year shown, as
  * one caveat in a card's "About this chart" (nestedItem): a lead line, then
- * one policy a bullet, its short name and why: "Threshold freeze — from
- * April 2031". One policy reads as one line. On a past event's card
- * (`pastEvent`) a policy is named as its own catalogue names it, and its
- * reason is never one written for this Budget's (zeroReason).
+ * one policy a bullet, its short name (a link to its card on the Policies
+ * tab) and why: "Threshold freeze: from April 2031". One policy reads as one
+ * line. On a past event's card the policy keeps its own catalogue name
+ * and receives a generic reason (zeroReason).
  */
 export function zeroMeasuresItem({ zero, year, period, pastEvent = false }) {
   return nestedItem(
@@ -53,7 +54,9 @@ export function zeroMeasuresItem({ zero, year, period, pastEvent = false }) {
       const reason = zeroReason(member, year, { pastEvent });
       return (
         <span key={member.id} data-zero-measure={member.id}>
-          {pastEvent ? member.name : shortNameOf(member)} —{" "}
+          {pastEvent ? `${member.name} — ` : (
+            <><PolicyLink id={member.id}>{shortNameOf(member)}</PolicyLink>:{" "}</>
+          )}
           {reason.kind === "employer" ? (
             <EmployerReason id={member.id} year={year} />
           ) : reason.kind === "not_in_force" ? (

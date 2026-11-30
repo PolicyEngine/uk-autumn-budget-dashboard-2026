@@ -1,38 +1,52 @@
 import { HOUSEHOLD_ABOUT_ID } from "../methodology/anchors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import fc from "fast-check";
 import PersonalImpactTab from "../PersonalImpactTab";
 import { buildMeasureCatalogue, MeasureCatalogueProvider } from "../../utils/measureCatalogue";
 import { fixtureJson } from "../../test/publicationFixture";
 import { mostlyFromSpending } from "./SingleYearResults";
 import { chooseOption, optionsLabel } from "../../test/optionsPills";
 import { WIZARD_DEFAULTS, resetSavedWizard, spendingAssumed } from "../HouseholdCalculator";
-import { clearHouseholdImpactCache } from "../../hooks/useHouseholdImpact";
+import { clearHouseholdImpactCache, setHouseholdRetryPolicy } from "../../hooks/useHouseholdImpact";
 import { clearBasisIncomeCache } from "../../hooks/useBasisIncome";
 import { presetRequests, resetPresetResults } from "../../utils/householdPresets";
 import { HOUSEHOLD_FIXTURE, householdAnswerFor } from "../../test/householdFixture";
 import { POLICIES_FOR_TEST } from "../../test/personalPolicies";
-import { keepSentence } from "../../utils/singleYear";
+import { APPROVED_COMMIT, approvedDefinition, requestedDefinitions, route, withReportedDefinitions } from "../../test/definitionsFixture";
+import { keepSentence, marginalRateSentence } from "../../utils/singleYear";
+import { withCalculatorOnly } from "../../utils/calculatorOnlyMeasures";
 
 const HOUSEHOLD_API = "https://api.test/api/household-impact";
 // The receipts' model versions, which the household fixture's answer runs:
-// Household impact shows nothing when the two differ.
+// Household calculator shows nothing when the two differ.
 const { policyengine, "policyengine-uk": uk, "policyengine-core": core } = HOUSEHOLD_FIXTURE.engine;
 const PUBLISHED_ENGINE = { policyengine, "policyengine-uk": uk, "policyengine-core": core };
 const SUPPORTED_POLICY_IDS = POLICIES_FOR_TEST.filter((policy) => HOUSEHOLD_FIXTURE.included.includes(policy.id)).map((policy) => policy.id);
 
 let household;
 
-/** Answer the household API with `respond(body)`; any other URL is a 404. */
-function serve(respond) {
+// The example cards' own requests (useExampleFigures.js), asked in the
+// background whenever the precomputed file doesn't answer the selection:
+// told apart by their households, none of them yours
+const EXAMPLE_HOUSEHOLDS = new Set(presetRequests([]).map((entry) => JSON.stringify(entry.request.household)));
+/** The requests for your household: every one but the example cards'. */
+const yours = () => household.filter((body) => !EXAMPLE_HOUSEHOLDS.has(JSON.stringify(body.household)));
+
+/**
+ * Answer the household API with `respond(body)`, beside the definitions an
+ * API running the approved code reports (or `definitionFor(id)` at each
+ * requested commit); any other URL is a 404.
+ */
+function serve(respond, definitionFor) {
   household = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url, init = {}) => {
-      if (url === HOUSEHOLD_API) {
+      if (route(url) === HOUSEHOLD_API) {
         const body = JSON.parse(init.body);
         household.push(body);
-        return respond(body, init);
+        return withReportedDefinitions(await respond(body, init), url, definitionFor);
       }
       return new Response(JSON.stringify({ detail: "not found" }), { status: 404 });
     }),
@@ -45,6 +59,9 @@ const json = (value, status = 200) =>
 beforeEach(() => {
   resetSavedWizard();
   clearHouseholdImpactCache();
+  // A service that fails is asked again (starting up): milliseconds apart
+  // here, not the real 5 s
+  setHouseholdRetryPolicy({ delayMs: 1, maxRetryAfterMs: 1, minAttemptMs: 1 });
   clearBasisIncomeCache();
   resetPresetResults();
   window.history.replaceState({}, "", "/?tab=personal");
@@ -72,7 +89,7 @@ const testCatalogue = buildMeasureCatalogue({
     }])),
     combined: {},
   },
-  tablesByKey: Object.fromEntries(POLICIES_FOR_TEST.map((policy) => [policy.id, { engine: PUBLISHED_ENGINE }])),
+  tablesByKey: Object.fromEntries(POLICIES_FOR_TEST.map((policy) => [policy.id, { engine: PUBLISHED_ENGINE, definition: approvedDefinition(policy.id) }])),
 });
 function PublishedMeasures({ children }) {
   return <MeasureCatalogueProvider catalogue={testCatalogue}>{children}</MeasureCatalogueProvider>;
@@ -129,21 +146,23 @@ const splitShown = (year) =>
 // The headline, beside the form
 const results = () => screen.findByRole("region", { name: "Results" });
 
-describe("Household impact's results", () => {
+describe("Household calculator's results", () => {
   it("show the household calculation alone: no sub-tabs (an old ?sub= link is ignored), only the household route", async () => {
     window.history.replaceState({}, "", "/?tab=personal&sub=multi");
     serve((body) => json(householdAnswerFor(body)));
     renderTab();
     toResults();
     await within(await results()).findByText("+£3,765");
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    // No view sub-tabs (the household table's own policy tabs aside)
+    expect(document.querySelector(".sub-tabs")).toBeNull();
+    expect(screen.queryAllByRole("tablist").every((list) => list.classList.contains("breakdown-tabs"))).toBe(true);
     expect(screen.queryByRole("button", { name: /Prices/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/lifetime/i)).not.toBeInTheDocument();
     // Besides the examples' precomputed file, the example households'
     // income charts below the calculator, the published household scatter
     // (the result among all households, loaded on demand through its
-    // artifact's receipt) and the UK files "Where you sit" reads, only the
-    // household route
+    // artifact's receipt), the UK files "Where you sit" reads and the policy
+    // parameters the table's policy tabs read, only the household route
     const urls = fetch.mock.calls
       .map(([url]) => url)
       .filter(
@@ -155,10 +174,15 @@ describe("Household impact's results", () => {
           !url.endsWith("/income_distribution.csv") &&
           !url.endsWith("/winners_losers.csv") &&
           !url.endsWith("/distributional_impact.csv") &&
-          !url.endsWith("/income_mobility.csv"),
+          !url.endsWith("/income_mobility.csv") &&
+          !url.endsWith("/policy_parameters.json"),
       );
     expect(urls.length).toBeGreaterThan(0);
-    expect(urls.every((url) => url === HOUSEHOLD_API)).toBe(true);
+    expect(urls.every((url) => route(url) === HOUSEHOLD_API)).toBe(true);
+    // Each names every selected measure's approved commit, in id order
+    for (const url of urls) {
+      expect(requestedDefinitions(url)).toEqual([...SUPPORTED_POLICY_IDS].sort().map((id) => [id, APPROVED_COMMIT]));
+    }
   });
 });
 
@@ -208,14 +232,14 @@ describe("the household calculation, from the fixture", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url, init = {}) => {
-        if (url !== HOUSEHOLD_API && url !== DETAIL_API) {
+        if (route(url) !== HOUSEHOLD_API && route(url) !== DETAIL_API) {
           return new Response(JSON.stringify({ detail: "not found" }), { status: 404 });
         }
         const body = JSON.parse(init.body);
-        asked.push([url, body.include]);
+        asked.push([route(url), body.include]);
         // The headline waits: nothing else is asked until it answers
         if (body.include.length === 0) await gate;
-        return json({ ...householdAnswerFor(body), git_sha: BUILD });
+        return withReportedDefinitions(json({ ...householdAnswerFor(body), git_sha: BUILD }), url);
       }),
     );
     renderTab();
@@ -246,13 +270,13 @@ describe("the household calculation, from the fixture", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url, init = {}) => {
-        if (url !== HOUSEHOLD_API && url !== DETAIL_API) {
+        if (route(url) !== HOUSEHOLD_API && route(url) !== DETAIL_API) {
           return new Response(JSON.stringify({ detail: "not found" }), { status: 404 });
         }
         const body = JSON.parse(init.body);
-        asked.push([url, body.include]);
-        const build = url === DETAIL_API ? "d".repeat(40) : "c".repeat(40);
-        return json({ ...householdAnswerFor(body), git_sha: build });
+        asked.push([route(url), body.include]);
+        const build = route(url) === DETAIL_API ? "d".repeat(40) : "c".repeat(40);
+        return withReportedDefinitions(json({ ...householdAnswerFor(body), git_sha: build }), url);
       }),
     );
     renderTab();
@@ -275,21 +299,23 @@ describe("the household calculation, from the fixture", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url, init = {}) => {
-        if (url !== HOUSEHOLD_API && url !== DETAIL_API) {
+        if (route(url) !== HOUSEHOLD_API && route(url) !== DETAIL_API) {
           return new Response(JSON.stringify({ detail: "not found" }), { status: 404 });
         }
         const body = JSON.parse(init.body);
-        asked.push([url, body.include]);
-        return url === HOUSEHOLD_API && body.include.length === 0
+        asked.push([route(url), body.include]);
+        return route(url) === HOUSEHOLD_API && body.include.length === 0
           ? json({ detail: "boom" }, 503)
-          : json(householdAnswerFor(body));
+          : withReportedDefinitions(json(householdAnswerFor(body)), url);
       }),
     );
     renderTab();
     toResults();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(HEADLINE)).not.toBeInTheDocument();
-    // Its parts were asked for with the headline, and none is shown
+    // Cloud Run was asked (the request reached it); the detail service's
+    // parts were asked for with the headline, and none is shown
+    expect(asked).toContainEqual([HOUSEHOLD_API, []]);
     expect(screen.queryByRole("heading", { name: /^Household net income, / })).not.toBeInTheDocument();
   });
 
@@ -305,11 +331,42 @@ describe("the household calculation, from the fixture", () => {
     // The sweep waits in its own card; the waterfall shows one step for
     // every policy until the split arrives
     await waitFor(() => expect(document.querySelectorAll(".waiting-card")).toHaveLength(1));
-    expect(await screen.findAllByText("Usually around 60 seconds")).toHaveLength(1);
+    expect(await screen.findAllByText("Usually 15–30 seconds")).toHaveLength(1);
     expect(document.querySelector('.net-income-waterfall[data-split="pending"]')).not.toBeNull();
     // Changed answers can be sent without waiting for the slower parts
     fireEvent.change(screen.getByRole("spinbutton", { name: "Age" }), { target: { value: "40" } });
     expect(calculateButton()).not.toBeDisabled();
+  });
+
+  it("for any selection, the card counts the selection as the header does and names the savings rise", async () => {
+    // The header's Policies control counts the selection ("All 7"); the
+    // result also covers the savings rise the calculator adds, which the card
+    // names rather than counting (production showed "with 8 policies")
+    await fc.assert(
+      fc.asyncProperty(fc.subarray(SUPPORTED_POLICY_IDS, { minLength: 1 }), async (ids) => {
+        // Each run from nothing: no wizard, cached answers or stored example
+        // headlines (useExampleFigures) left from the run before
+        cleanup();
+        resetSavedWizard();
+        clearHouseholdImpactCache();
+        clearBasisIncomeCache();
+        resetPresetResults();
+        window.sessionStorage.clear();
+        serve((body) => json(householdAnswerFor(body)));
+        renderTab({ selectedPolicies: ids });
+        toResults();
+        await waitFor(() => expect(headlineCard()).not.toBeNull());
+        const tile = headlineCard().querySelector(".result-tiles .forecast-tile");
+        const unit = ids.length === 1 ? "policy" : "policies";
+        expect(tile.querySelector(".result-policies-link")).toHaveTextContent(
+          new RegExp(`^${ids.length} ${unit}, the savings income tax rise, the cash ISA limit kept at £20,000 and the rise in Machine Games Duty$`),
+        );
+        // The request carries both, so the card must name them
+        expect(household.at(-1).policies).toContain("savings_income_rates_up");
+        expect(household.at(-1).policies).toContain("cash_isa_limit_kept");
+      }),
+      { numRuns: 8 },
+    );
   });
 
   it("shows the change in one result card: the figure, its share, before and after, and what it is based on", async () => {
@@ -328,9 +385,13 @@ describe("the household calculation, from the fixture", () => {
     expect(tiles.map((tile) => tile.querySelector(".forecast-tile-name").textContent)).toEqual([
       "Your change",
       "Share of your income",
-      "Your place (percentile)",
+      "Income percentile",
     ]);
-    expect(tiles[0]).toHaveTextContent(`In 2029-30, with ${SUPPORTED_POLICY_IDS.length} policies`);
+    // The selected policies, counted as the header counts them, and the
+    // savings rise the calculator always adds, named
+    expect(tiles[0]).toHaveTextContent(
+      `In 2029-30, with ${SUPPORTED_POLICY_IDS.length} policies, the savings income tax rise, the cash ISA limit kept at £20,000 and the rise in Machine Games Duty`,
+    );
     expect(changeValue()).toBe("+£3,765");
     // All three figures in the tiles' one headline class, the change not
     // in the map's micro .result-value
@@ -339,11 +400,11 @@ describe("the household calculation, from the fixture", () => {
     expect(card.querySelector(".result-value")).toBeNull();
     // The figure once, for copying and screen readers alike
     expect(card.textContent.match(/£3,765/g)).toHaveLength(1);
-    expect(tiles[0].querySelector(".forecast-tile-sub")).toHaveTextContent("a year, after the selected policies");
+    expect(tiles[0].querySelector(".forecast-tile-sub")).toHaveTextContent("a year, with the selected policies");
     // Its share, and the waterfall from net income before to after
     expect(tiles[1].querySelector(".forecast-tile-value")).toHaveTextContent("+5.76%");
     const ends = [...card.querySelectorAll(".waterfall-row.is-total")].map((row) => row.textContent);
-    expect(ends).toEqual(["Net income before£65,371", "Net income after£69,136"]);
+    expect(ends).toEqual(["Current law£65,371", "With the policies£69,136"]);
     expect(panel.querySelectorAll(".result-card")).toHaveLength(1);
     // The change is said once: no sentence repeating it
     expect(panel).not.toHaveTextContent("The selected policies would");
@@ -360,7 +421,7 @@ describe("the household calculation, from the fixture", () => {
         item.querySelector("dt").textContent.startsWith(label),
       );
     expect(box("Salary in 2029-30").querySelector("dd")).toHaveTextContent("£34,192, partner £12,822");
-    expect(within(box("Salary in 2029-30")).getByRole("button", { name: /grown from 2026 with OBR earnings/ })).toBeInTheDocument();
+    expect(within(box("Salary in 2029-30")).getByRole("button", { name: /we apply OBR earnings growth from 2026/ })).toBeInTheDocument();
     expect(box("Rent area").querySelector("dd")).toHaveTextContent("Central Greater Manchester");
     // Each detail in a tip, shown on focus or hover
     const tipOf = (label) => {
@@ -384,7 +445,7 @@ describe("the household calculation, from the fixture", () => {
     // Not entered by the reader: marked as assumed, with what it does
     expect(box("Spending a year").querySelector("dt")).toHaveTextContent("Spending a year (assumed, ONS average)");
     expect(tipOf("Spending a year")).toBe(
-      "Fuel and electricity policies scale with what you spend; change these in More details to match your household.",
+      "Fuel and electricity policies scale with what you spend; change these in the Spending step to match your household.",
     );
     // Whose result it is, in one line under the figure
     // No chip row of household facts: the details are in About this result
@@ -442,7 +503,7 @@ describe("the household calculation, from the fixture", () => {
     expect(topNames).toEqual(["Market income", "Taxes", "Benefits", "Net income"]);
     // Open at first: the programmes show under their groups
     expect(rowNames()).toContain("Income tax");
-    for (const name of ["Before", "After", "Change"]) {
+    for (const name of ["Current law", "With the policies", "Change"]) {
       expect(within(table).getByRole("columnheader", { name })).toBeInTheDocument();
     }
     // Net income: the bold total row, with its change (the rows add up to it)
@@ -511,9 +572,9 @@ describe("the household calculation, from the fixture", () => {
     expect(earnings.querySelector(".chart-controls .control-bar-button")).not.toBeNull();
     expect(rate.querySelector(".chart-controls .control-bar-button")).not.toBeNull();
     // After first, as the marginal rate card, marking you
-    expect(optionsLabel(earnings)).toBe("After");
+    expect(optionsLabel(earnings)).toBe("With the policies");
     expect(earnings.querySelector(".earnings-you")).toHaveTextContent("You");
-    expect(within(earnings).getByText("After the selected policies")).toBeInTheDocument();
+    expect(within(earnings).getByText("With the selected policies")).toBeInTheDocument();
     // Change: the gain and loss key, still marking you
     chooseOption(earnings, "Change");
     expect(earnings.querySelector("svg.earnings-svg").dataset.view).toBe("change");
@@ -521,8 +582,8 @@ describe("the household calculation, from the fixture", () => {
     expect(earnings.querySelector(".earnings-you")).toHaveTextContent("You");
     // One sentence: the rate, said once when before and after round the
     // same, then the rate as money
-    const sentence = within(rate).getByText(/^At £34,192 your marginal tax rate is 68%/);
-    expect(sentence).toHaveTextContent(/68%, so of your next £1,000 of earnings, you keep £324\.$/);
+    const sentence = within(rate).getByText(/^At £34,192 your marginal tax rate stays at 68%/);
+    expect(sentence).toHaveTextContent(/68%, so of your next £1,000 you keep £324\.$/);
     expect(screen.queryByText(/publication's order/)).not.toBeInTheDocument();
   });
 
@@ -551,14 +612,14 @@ describe("Calculate", () => {
     serve((body) => json(householdAnswerFor(body)));
     renderTab();
     // An example card shows its result without Calculate, and hides it
-    fireEvent.click(householdItem(/(^|: )A 22-year-old renting/));
+    fireEvent.click(householdItem(/(^|: )A carer working part time/));
     await waitFor(() => expect(headlineCard()).not.toBeNull());
-    expect(household[0].household.age).toBe(22);
+    expect(household[0].household.age).toBe(50);
     // Your household opens the form with its answers, and Calculate, to
     // change one and calculate again; the example's result goes
     fireEvent.click(householdItem(/^Your household/));
     expect(headlineCard()).toBeNull();
-    expect(screen.getByRole("spinbutton", { name: "Age" })).toHaveValue(22);
+    expect(screen.getByRole("spinbutton", { name: "Age" })).toHaveValue(50);
     expect(calculateButton()).toBeEnabled();
     // An edit brings Calculate back, and asks nothing on its own
     const before = household.length;
@@ -606,14 +667,14 @@ describe("an example card", () => {
       .mockReturnValue({ top: 1500, bottom: 1900, height: 400 });
     renderTab();
     openForm();
-    fireEvent.click(householdItem(/(^|: )A pensioner on the State Pension/));
+    fireEvent.click(householdItem(/(^|: )A pensioner with a small private pension/));
     expect(document.querySelector(".household-form-panel")?.dataset.open).not.toBe("true");
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     expect(scrollIntoView.mock.calls[0][0]).toEqual({ top: 1500 - 16, behavior: "smooth" });
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Results" }));
     // Every card: another one scrolls again
     scrollIntoView.mockClear();
-    fireEvent.click(householdItem(/(^|: )A 22-year-old renting/));
+    fireEvent.click(householdItem(/(^|: )A carer working part time/));
     // (the first scroll's own settling re-check is instant, so only smooth ones count)
     await waitFor(() => expect(smooth()).toHaveLength(1));
     expect(smooth()[0][0]).toEqual({ top: 1500 - 16, behavior: "smooth" });
@@ -638,7 +699,7 @@ describe("an example card", () => {
       .spyOn(document.documentElement, "scrollHeight", "get")
       .mockImplementation(() => height);
     renderTab();
-    fireEvent.click(householdItem(/(^|: )A pensioner on the State Pension/));
+    fireEvent.click(householdItem(/(^|: )A pensioner with a small private pension/));
     await waitFor(() => expect(smooth()).toHaveLength(1));
     height = 3200;
     await waitFor(() => expect(smooth()).toHaveLength(2));
@@ -659,13 +720,13 @@ describe("an example card", () => {
       .spyOn(Element.prototype, "getBoundingClientRect")
       .mockReturnValue({ top: 140, bottom: 540, height: 400 });
     renderTab();
-    fireEvent.click(householdItem(/(^|: )A pensioner on the State Pension/));
+    fireEvent.click(householdItem(/(^|: )A pensioner with a small private pension/));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Results" })));
     expect(scrollIntoView).not.toHaveBeenCalled();
     // Lower down, with reduced motion: an instant scroll
     rect.mockReturnValue({ top: 1500, bottom: 1900, height: 400 });
     motion(true);
-    fireEvent.click(householdItem(/(^|: )A 22-year-old renting/));
+    fireEvent.click(householdItem(/(^|: )A carer working part time/));
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     expect(scrollIntoView.mock.calls[0][0]).toEqual({ top: 1500 - 16, behavior: "auto" });
     window.scrollTo = originalScrollTo;
@@ -687,12 +748,12 @@ describe("switching from one household's card to another", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url, init = {}) => {
-        if (url !== HOUSEHOLD_API) return Promise.resolve(new Response("{}", { status: 404 }));
+        if (route(url) !== HOUSEHOLD_API) return Promise.resolve(new Response("{}", { status: 404 }));
         const body = JSON.parse(init.body);
         household.push(body);
         return new Promise((resolve, reject) => {
           init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
-          held.push({ body, release: (change) => resolve(json(answerWith(body, change))) });
+          held.push({ body, release: (change) => resolve(withReportedDefinitions(json(answerWith(body, change)), url)) });
         });
       }),
     );
@@ -705,13 +766,13 @@ describe("switching from one household's card to another", () => {
     renderTab();
     // Example A: its headline arrives; its split by policy and sweep are
     // still out when the reader moves on
-    fireEvent.click(card("A 22-year-old renting"));
+    fireEvent.click(card("A carer working part time"));
     await waitFor(() => expect(held).toHaveLength(1));
     held[0].release(1111);
     await waitFor(() => expect(headlineCard()).toHaveTextContent("+£1,111"));
     await waitFor(() => expect(held).toHaveLength(3));
     // Example B: A's result goes at once; a loading state, not A's figures
-    fireEvent.click(card("A pensioner on the State Pension"));
+    fireEvent.click(card("A pensioner with a small private pension"));
     expect(headlineCard()).toBeNull();
     expect(screen.queryByText("+£1,111")).toBeNull();
     // A's late answers (its split by policy and sweep) change nothing
@@ -727,12 +788,12 @@ describe("switching from one household's card to another", () => {
   });
 
   it("from an example to Your household: the form opens with the example's answers, the example's result goes, Calculate gives Your household's own", async () => {
-    serve((body) => json(answerWith(body, body.household.age === 22 ? 1111 : 3333)));
+    serve((body) => json(answerWith(body, body.household.age === 50 ? 1111 : 3333)));
     renderTab();
-    fireEvent.click(card("A 22-year-old renting"));
+    fireEvent.click(card("A carer working part time"));
     await waitFor(() => expect(headlineCard()).toHaveTextContent("+£1,111"));
     fireEvent.click(card("Your household"));
-    expect(screen.getByRole("spinbutton", { name: "Age" })).toHaveValue(22);
+    expect(screen.getByRole("spinbutton", { name: "Age" })).toHaveValue(50);
     expect(headlineCard()).toBeNull();
     expect(screen.queryByText("+£1,111", { selector: ".result-change-value" })).toBeNull();
     // A changed answer and Calculate: the new result
@@ -747,7 +808,8 @@ describe("switching from one household's card to another", () => {
 });
 
 describe("the examples' precomputed results", () => {
-  it("show an example's result from the published file, with no request to the API", async () => {
+  /** Choose an example with the file recording `fileDefinitions`, and wait for its whole result. */
+  async function chooseExample(fileDefinitions) {
     // The file as the precompute writes it: the API's answer for each
     // example's own request (here the fixture's answer)
     // #185 on #104: the file names its own measures; here every measure
@@ -766,9 +828,9 @@ describe("the examples' precomputed results", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url, init = {}) => {
-        if (url.endsWith("/data/household_presets.json")) return json({ policies: PRESET_POLICIES, engine: PUBLISHED_ENGINE, entries });
+        if (url.endsWith("/data/household_presets.json")) return json({ policies: PRESET_POLICIES, engine: PUBLISHED_ENGINE, definitions: fileDefinitions, entries });
         household.push(JSON.parse(init.body));
-        return json(householdAnswerFor(JSON.parse(init.body)));
+        return withReportedDefinitions(json(householdAnswerFor(JSON.parse(init.body))), url);
       }),
     );
     render(
@@ -776,10 +838,27 @@ describe("the examples' precomputed results", () => {
       { wrapper: PublishedMeasures },
     );
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    fireEvent.click(householdItem(/(^|: )A graduate on £35,000/));
+    fireEvent.click(householdItem(/(^|: )A carer working part time/));
     await waitFor(() => expect(headlineCard()).not.toBeNull());
     await splitShown();
+  }
+
+  it("show an example's result from the published file, with no request to the API", async () => {
+    // The file records each measure's approved definition, as the
+    // precompute does (#136)
+    await chooseExample(Object.fromEntries(SUPPORTED_POLICY_IDS.map((id) => [id, approvedDefinition(id)])));
     expect(household).toEqual([]);
+  });
+
+  // #136: the file's answers are checked as a live answer is. One that
+  // reports no definitions (written before them), or another for any
+  // measure, is never shown: the API answers instead, checked.
+  it.each([
+    ["records none", undefined],
+    ["records another for a measure", Object.fromEntries(SUPPORTED_POLICY_IDS.map((id, i) => [id, i ? approvedDefinition(id) : { ...approvedDefinition(id), git_sha: "e".repeat(40) }]))],
+  ])("ask the API for an example's result when the file %s", async (_, definitions) => {
+    await chooseExample(definitions);
+    expect(household.map((body) => body.include)).toEqual([[], ["sweep"], ["by_policy"]]);
   });
 });
 
@@ -884,7 +963,7 @@ describe("while a new answer loads", () => {
       expect(document.querySelector(".net-income-waterfall")).toBeNull();
     }
     expect(container.querySelector(".processing-panel")).toHaveTextContent("Calculating your household");
-    expect(container.querySelector(".processing-panel")).toHaveTextContent("Usually around 60 seconds");
+    expect(container.querySelector(".processing-panel")).toHaveTextContent("Usually 15–30 seconds");
     await waitFor(() => expect(server.held.length).toBeGreaterThan(0));
     server.releaseAll();
     await waitFor(() => expect(headlineCard()).toHaveTextContent("2030-31"));
@@ -956,7 +1035,7 @@ describe("the household calculation's errors", () => {
     serve((body) => json(householdAnswerFor(body)));
     renderTab();
     toResults();
-    expect(await screen.findByRole("alert")).toHaveTextContent("NEXT_PUBLIC_HOUSEHOLD_API_URL is not set");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This build has no NEXT_PUBLIC_HOUSEHOLD_API_URL");
     expect(household).toEqual([]);
   });
 
@@ -1051,13 +1130,13 @@ describe("an unavailable household calculation", () => {
     renderTab({ selectedPolicies: ids });
     toResults();
     const panel = await results();
-    expect(await within(panel).findByText("Household impact is unavailable for this selection")).toBeInTheDocument();
+    expect(await within(panel).findByText("Household calculator is unavailable for this selection")).toBeInTheDocument();
     expect(panel).toHaveTextContent(POLICIES_FOR_TEST.find((policy) => policy.id === unmodelledId).name);
     expect(panel).not.toHaveTextContent("A different API label");
     expect(panel).not.toHaveTextContent("£0");
     expect(screen.queryByText(HEADLINE)).toBeNull();
     expect(screen.queryByRole("region", { name: "Your household's results" })).toBeNull();
-    expect(screen.getByRole("heading", { name: /^More details/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Step 3: Spending$/ })).toBeInTheDocument();
     expect(household.length).toBeGreaterThan(0);
   });
 });
@@ -1090,25 +1169,375 @@ describe("the fixture", () => {
   });
 });
 
+// W5's page follow-up to #125 (coordinator's ruling): measures the API's
+// code computes from other definitions are listed unavailable, with the
+// existing remove action, and no figure is shown
+describe("a household calculation from other definitions", () => {
+  const [changedId] = [...SUPPORTED_POLICY_IDS].sort();
+  const changedName = POLICIES_FOR_TEST.find((policy) => policy.id === changedId).name;
+  const otherDefinition = (id) => {
+    const definition = approvedDefinition(id);
+    return id === changedId ? { ...definition, reform: { ...definition.reform, binding: "code_revision" } } : definition;
+  };
+
+  it("lists the measure unavailable, says how it differs, and offers to remove it", async () => {
+    serve((body) => json(householdAnswerFor(body)), otherDefinition);
+    const remove = vi.fn();
+    renderTab({ onRemoveUnavailable: remove });
+    toResults();
+    const region = await results();
+    expect(await within(region).findByText("Household calculator is unavailable for the selected measures")).toBeInTheDocument();
+    expect(within(region).getByText(/does not compute these measures from the definitions/)).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem").map((item) => item.textContent)).toEqual([`${changedName}: its reform binding differs`]);
+    expect(within(region).queryByText(HEADLINE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Your household's results" })).not.toBeInTheDocument();
+    // No figure beside the form (the form's own answers show their pounds)
+    expect(region.textContent).not.toMatch(/£\d/);
+    fireEvent.click(within(region).getByRole("button", { name: /^Remove .* from the selection$/ }));
+    expect(remove).toHaveBeenCalledWith([changedId]);
+    // Refused at the headline: the breakdown was never asked for
+    expect(yours().map((body) => body.include)).toEqual([[]]);
+  });
+
+  it("shows the results once the API computes every measure from its approved definition", async () => {
+    serve((body) => json(householdAnswerFor(body)));
+    renderTab();
+    toResults();
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    expect(screen.queryByText("Household calculator is unavailable for the selected measures")).not.toBeInTheDocument();
+  });
+  // Review of 0608183, finding 7: a build that reports no definitions
+  // (one before #125) gives nothing to tell the measures apart by
+  it("says the answers can't be checked when the API reports no definitions, and offers to ask again, not to remove every measure", async () => {
+    let reports = false;
+    household = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const body = JSON.parse(init.body);
+      household.push(body);
+      const answer = json(householdAnswerFor(body));
+      return reports ? withReportedDefinitions(answer, url) : answer;
+    }));
+    const remove = vi.fn();
+    renderTab({ onRemoveUnavailable: remove });
+    toResults();
+    const region = await results();
+    expect(await within(region).findByText("Household calculator can't be checked right now")).toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+    expect(within(region).queryByText(HEADLINE)).not.toBeInTheDocument();
+    expect(region.textContent).not.toMatch(/£\d/);
+    expect(screen.queryByRole("region", { name: "Your household's results" })).not.toBeInTheDocument();
+    // Asked again once the API reports them, it answers
+    reports = true;
+    fireEvent.click(within(region).getByRole("button", { name: "Try again" }));
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    expect(yours().map((body) => body.include)).toEqual([[], [], ["sweep"], ["by_policy"]]);
+  });
+
+  // Review of 4be6bd9f (findings 1 and 2): a refusal answers the answers,
+  // year and policies sent, and gives way once they change, as #128's
+  // headline does. It never lists a measure no longer selected, nor refuses
+  // one as having no approved definition when it is only no longer selected
+  const NOTICE = "Household calculator is unavailable for the selected measures";
+  const UNCHECKED = "Household calculator can't be checked right now";
+  const SELECT = /Select at least one policy/;
+  // An edit after a result or a refusal: the box goes, with nothing in its
+  // place until Calculate (#185's cards say what to do), so no refusal
+  // outlives the answers it was made for
+  const noResults = () => {
+    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByText(UNCHECKED)).toBeNull();
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
+  const tab = (selectedPolicies) => (
+    <PersonalImpactTab selectedPolicies={selectedPolicies} policies={POLICIES_FOR_TEST} year={2029} />
+  );
+  const editAnswers = () => fireEvent.change(screen.getByRole("spinbutton", { name: "Age" }), { target: { value: "40" } });
+  const uncheckedApi = () => {
+    household = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const body = JSON.parse(init.body);
+      household.push(body);
+      return json(householdAnswerFor(body));
+    }));
+  };
+
+  it("removing the only selected measure, refused, leaves the prompt to select one", async () => {
+    serve((body) => json(householdAnswerFor(body)), otherDefinition);
+    const { rerender } = renderTab({ selectedPolicies: [changedId] });
+    toResults();
+    expect(await within(await results()).findByText(NOTICE)).toBeInTheDocument();
+    rerender(tab([]));
+    await settle();
+    const region = await results();
+    expect(within(region).queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(within(region).getByText(SELECT)).toBeInTheDocument();
+  });
+
+  it("removing the refused measure while others stay asks again without Calculate", async () => {
+    serve((body) => json(householdAnswerFor(body)), otherDefinition);
+    const { rerender } = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(NOTICE)).toBeInTheDocument();
+    const rest = SUPPORTED_POLICY_IDS.filter((id) => id !== changedId);
+    rerender(tab(rest));
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    // With the savings rise the calculator always adds
+    expect(yours().at(-1).policies).toEqual(withCalculatorOnly(rest));
+  });
+
+  it("an edit after a refusal takes it away, and removing the measure then brings nothing back", async () => {
+    serve((body) => json(householdAnswerFor(body)), otherDefinition);
+    const { rerender } = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(NOTICE)).toBeInTheDocument();
+    editAnswers();
+    noResults();
+    const asked = yours().length;
+    rerender(tab(SUPPORTED_POLICY_IDS.filter((id) => id !== changedId)));
+    await settle();
+    noResults();
+    // The edited answers wait for Calculate
+    expect(yours().length).toBe(asked);
+  });
+
+  it("can't-be-checked gives way when every measure is taken out of the bar", async () => {
+    uncheckedApi();
+    const { rerender } = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(UNCHECKED)).toBeInTheDocument();
+    rerender(tab([]));
+    const region = await results();
+    expect(within(region).queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(within(region).getByText(SELECT)).toBeInTheDocument();
+  });
+
+  it("can't-be-checked gives way after an edit and a measure taken out", async () => {
+    uncheckedApi();
+    const { rerender } = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(UNCHECKED)).toBeInTheDocument();
+    editAnswers();
+    const [, ...rest] = SUPPORTED_POLICY_IDS;
+    const asked = yours().length;
+    rerender(tab(rest));
+    await settle();
+    noResults();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(yours().length).toBe(asked);
+  });
+
+  it("a submission restored on coming back that names a removed measure shows no refusal", async () => {
+    serve((body) => json(householdAnswerFor(body)));
+    const first = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    editAnswers();
+    // The calculator is rebuilt (a gate notice replaced it, or the snapshot
+    // changed) with one measure fewer selected
+    first.unmount();
+    const [, ...rest] = SUPPORTED_POLICY_IDS;
+    const asked = yours().length;
+    render(tab(rest), { wrapper: PublishedMeasures });
+    await settle();
+    noResults();
+    expect(yours().length).toBe(asked);
+  });
+
+  // Re-review of bc41dada (finding A): the hook checks a request again
+  // when the definitions of the measures it asks about change, so a
+  // refusal made against the selection on coming back doesn't outlive it
+  it("a restored submission shows its result once its removed measure is back and the edit undone", async () => {
+    serve((body) => json(householdAnswerFor(body)));
+    const first = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    editAnswers();
+    first.unmount();
+    const [, ...rest] = SUPPORTED_POLICY_IDS;
+    const { rerender } = render(tab(rest), { wrapper: PublishedMeasures });
+    await settle();
+    noResults();
+    // The measure comes back and the edit is undone: the restored
+    // submission is the request on the page again
+    rerender(tab(SUPPORTED_POLICY_IDS));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Age" }), { target: { value: "30" } });
+    const region = await results();
+    expect(await within(region).findByText(HEADLINE)).toBeInTheDocument();
+    expect(within(region).queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(household.at(-1).policies).toEqual(withCalculatorOnly(SUPPORTED_POLICY_IDS));
+  });
+
+  it("names only the definitions of the measures it asks about", async () => {
+    serve((body) => json(householdAnswerFor(body)));
+    const urls = [];
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+      urls.push(String(url));
+      return served(url, init);
+    }));
+    const first = renderTab();
+    toResults();
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+    editAnswers();
+    first.unmount();
+    // Asked again on coming back, with another measure selected besides:
+    // its definition is the selection's, not the request's
+    clearHouseholdImpactCache();
+    const [extra] = POLICIES_FOR_TEST.map((policy) => policy.id).filter((id) => !SUPPORTED_POLICY_IDS.includes(id));
+    const before = urls.length;
+    render(tab([...SUPPORTED_POLICY_IDS, extra]), { wrapper: PublishedMeasures });
+    await waitFor(() => expect(urls.length).toBeGreaterThan(before));
+    expect(household.at(-1).policies).toEqual(withCalculatorOnly(SUPPORTED_POLICY_IDS));
+    // The household API's requests (the page also loads its files)
+    const asked = urls.filter((url) => route(url) === HOUSEHOLD_API);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const url of asked) {
+      expect(requestedDefinitions(url).map(([id]) => id).sort()).toEqual([...SUPPORTED_POLICY_IDS].sort());
+    }
+  });
+
+  // Review of 0608183, finding 2: published before the deploy that
+  // registers it, or after a rollback past it
+  it("lists a measure the running code doesn't register as unavailable, with the remove action", async () => {
+    serve((body) => json({
+      detail: [{ type: "value_error", loc: ["body", "policies"], msg: `Value error, Unknown measures: ${changedId}`, input: body.policies, ctx: { error: {} } }],
+    }, 422));
+    const remove = vi.fn();
+    renderTab({ onRemoveUnavailable: remove });
+    toResults();
+    const region = await results();
+    expect(await within(region).findByText("Household calculator is unavailable for the selected measures")).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `${changedName}: the running code cannot bind it: not a measure the running code registers`,
+    ]);
+    fireEvent.click(within(region).getByRole("button", { name: /^Remove .* from the selection$/ }));
+    expect(remove).toHaveBeenCalledWith([changedId]);
+  });
+});
+
+// Review of 34133276, P3: once published, the savings rise goes in every
+// request, selected or not. Refused for its definition, it can't be removed
+// from the selection, so the calculator offers no Remove for it
+describe("a household calculation refused for the calculator-only savings rise", () => {
+  const SAVINGS = "savings_income_rates_up";
+  const SAVINGS_POLICY = { id: SAVINGS, name: "Savings income tax up" };
+  const withSavings = [...POLICIES_FOR_TEST, SAVINGS_POLICY];
+  const savingsCatalogue = buildMeasureCatalogue({
+    manifest: {
+      ...fixtureJson("manifest.json"),
+      measures: Object.fromEntries(withSavings.map((policy) => [policy.id, {
+        ...baseEntry, ...policy, years: [2026, 2027, 2028, 2029, 2030, 2031], unsupported_years: [],
+      }])),
+      combined: {},
+    },
+    tablesByKey: Object.fromEntries(withSavings.map((policy) => [policy.id, { engine: PUBLISHED_ENGINE, definition: approvedDefinition(policy.id) }])),
+  });
+  const otherSavings = (id) => {
+    const definition = approvedDefinition(id);
+    return id === SAVINGS ? { ...definition, reform: { ...definition.reform, binding: "code_revision" } } : definition;
+  };
+  function renderWithSavings(props) {
+    return render(
+      <PersonalImpactTab selectedPolicies={SUPPORTED_POLICY_IDS} policies={withSavings} year={2029} {...props} />,
+      { wrapper: ({ children }) => <MeasureCatalogueProvider catalogue={savingsCatalogue}>{children}</MeasureCatalogueProvider> },
+    );
+  }
+
+  it("lists it unavailable, with no figure, and offers no remove: it is not selected", async () => {
+    expect(SUPPORTED_POLICY_IDS).not.toContain(SAVINGS);
+    serve((body) => json(householdAnswerFor(body)), otherSavings);
+    const remove = vi.fn();
+    renderWithSavings({ onRemoveUnavailable: remove });
+    toResults();
+    const region = await results();
+    expect(await within(region).findByText("Household calculator is unavailable for the selected measures")).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `${SAVINGS_POLICY.name}: its reform binding differs`,
+    ]);
+    expect(region.textContent).not.toMatch(/£\d/);
+    expect(within(region).queryByRole("button", { name: /from the selection$/ })).not.toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    // It was asked with the rise, naming its approved definition
+    expect(yours()[0].policies).toContain(SAVINGS);
+  });
+
+  it.each([
+    ["it alone", [SAVINGS]],
+    ["it and a selected measure", [SAVINGS, SUPPORTED_POLICY_IDS[0]]],
+  ])("offers no remove when %s is refused, though selected: every request carries it", async (_, refused) => {
+    // Re-review of edf98756, P3: removed from the selection, it goes back in
+    serve((body) => json(householdAnswerFor(body)), (id) => {
+      const definition = approvedDefinition(id);
+      return refused.includes(id) ? { ...definition, reform: { ...definition.reform, binding: "code_revision" } } : definition;
+    });
+    const remove = vi.fn();
+    renderWithSavings({ selectedPolicies: [...SUPPORTED_POLICY_IDS, SAVINGS], onRemoveUnavailable: remove });
+    toResults();
+    const region = await results();
+    expect(await within(region).findByText("Household calculator is unavailable for the selected measures")).toBeInTheDocument();
+    expect(within(region).getAllByRole("listitem")).toHaveLength(refused.length);
+    expect(within(region).queryByRole("button", { name: /from the selection$/ })).not.toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("answers when the API computes it from its approved definition", async () => {
+    serve((body) => json(householdAnswerFor(body)));
+    renderWithSavings();
+    toResults();
+    expect(await within(await results()).findByText(HEADLINE)).toBeInTheDocument();
+  });
+});
+
 describe("keepSentence: the marginal rate as money", () => {
   it("keeps of the next £1,000, before and after, once when they round the same", () => {
-    expect(keepSentence(0.62, 0.62)).toBe("Of your next £1,000 of earnings, you keep £380.");
-    expect(keepSentence(0.62, 0.65)).toBe("Of your next £1,000 of earnings, you keep £380 before and keep £350 after.");
+    expect(keepSentence(0.62, 0.62)).toBe("Of your next £1,000 you keep £380.");
+    expect(keepSentence(0.62, 0.65)).toBe("Of your next £1,000 you keep £350 instead of £380.");
   });
 
   it("says a loss as a loss", () => {
-    expect(keepSentence(1.05, 0.55)).toBe("Of your next £1,000 of earnings, you would lose £50 before and keep £450 after.");
+    expect(keepSentence(1.05, 0.55)).toBe("Of your next £1,000 you keep £450 instead of losing £50.");
   });
 
   it("turns to the next £200 at a cliff, where £1,000 would overstate it", () => {
     // Net income falls £2,140 over the next £200 before, £32 kept after
-    expect(keepSentence(11.7, 0.84)).toBe("Of your next £200 of earnings, you would lose £2,140 before and keep £32 after.");
-    expect(keepSentence(11.7, 11.7)).toBe("Of your next £200 of earnings, you would lose £2,140.");
+    expect(keepSentence(11.7, 0.84)).toBe("Of your next £200 you keep £32 instead of losing £2,140.");
+    expect(keepSentence(11.7, 11.7)).toBe("Of your next £200 you lose £2,140.");
   });
 
   it("is null without both rates", () => {
     expect(keepSentence(null, 0.4)).toBeNull();
     expect(keepSentence(0.4, undefined)).toBeNull();
+  });
+
+  it("says a new loss as a loss, and two losses as one verb", () => {
+    expect(keepSentence(0.55, 1.05)).toBe("Of your next £1,000 you lose £50 instead of keeping £450.");
+    expect(keepSentence(11.7, 3)).toBe("Of your next £200 you lose £400 instead of £2,140.");
+  });
+});
+
+describe("marginalRateSentence: the rate's move, then the money", () => {
+  it("falls, rises and stays, with no earnings and with them", () => {
+    expect(marginalRateSentence({ salary: 0, before: 0.17, after: 0, keepBefore: 0.17, keepAfter: 0 })).toBe(
+      "On your first £200 of earnings, your marginal tax rate falls from 17% to 0%, so you keep £200 instead of £166.",
+    );
+    expect(marginalRateSentence({ salary: 30000, before: 0.62, after: 0.65, keepBefore: 0.62, keepAfter: 0.65 })).toBe(
+      "At £30,000 your marginal tax rate rises from 62% to 65%, so of your next £1,000 you keep £350 instead of £380.",
+    );
+    expect(marginalRateSentence({ salary: 30000, before: 0.65, after: 0.62, keepBefore: 0.65, keepAfter: 0.62 })).toBe(
+      "At £30,000 your marginal tax rate falls from 65% to 62%, so of your next £1,000 you keep £380 instead of £350.",
+    );
+    expect(marginalRateSentence({ salary: 0, before: 0.2, after: 0.2, keepBefore: 0.2, keepAfter: 0.2 })).toBe(
+      "On your first £200 of earnings, your marginal tax rate stays at 20%, so you keep £160.",
+    );
+  });
+
+  it("ends after the rate without the API's own rates", () => {
+    expect(marginalRateSentence({ salary: 30000, before: 0.32, after: 0.32 })).toBe(
+      "At £30,000 your marginal tax rate stays at 32%.",
+    );
   });
 });
 
@@ -1128,9 +1557,9 @@ describe("the assumed-spending caution", () => {
 
   it("calls spending assumed at the prefilled averages or an example's figure, not once the reader enters their own", () => {
     expect(spendingAssumed(WIZARD_DEFAULTS, null)).toBe("average");
-    expect(spendingAssumed(WIZARD_DEFAULTS, "driver")).toBe("average");
+    expect(spendingAssumed(WIZARD_DEFAULTS, "saver")).toBe("average");
     const own = { ...WIZARD_DEFAULTS, petrol_spending_per_year: 2600 };
-    expect(spendingAssumed(own, "driver")).toBe("example");
+    expect(spendingAssumed(own, "saver")).toBe("example");
     expect(spendingAssumed(own, null)).toBeNull();
   });
 });
@@ -1144,8 +1573,8 @@ describe("the Across earnings cards together", () => {
     await waitFor(() => expect(container.querySelector(".single-year-chart-pair .earnings-svg")).not.toBeNull(), { timeout: 5000 });
     const pair = container.querySelector(".single-year-chart-pair");
     const [netCard, rateCard] = pair.querySelectorAll(".single-year-card");
-    chooseOption(netCard, "Before");
-    expect(optionsLabel(rateCard)).toBe("Before");
+    chooseOption(netCard, "Current law");
+    expect(optionsLabel(rateCard)).toBe("Current law");
     // Where both cards have their parts, a chip toggled on one is toggled
     // on the other, and both keys list the same components in order
     const rateChip = within(rateCard).queryByRole("button", { name: "Income tax" });
@@ -1205,7 +1634,7 @@ describe("the breakdown's rows", () => {
     { id: "state_pension", group: "benefit", label: "State Pension", before: 12000, after: 12000 },
     { id: "council_tax", group: "tax", label: "Council Tax", before: 2000, after: 2000 },
     { id: "tv_licence", group: "tax", label: "TV licence", before: 175, after: 175 },
-    { id: "vat_change", group: "tax", label: "VAT", before: 0, after: -1 },
+    { id: "vat_change", group: "tax", label: "VAT change", before: 0, after: -1 },
   ];
   const totals = { before: 9825, after: 9826, change: 1 };
 
@@ -1213,7 +1642,8 @@ describe("the breakdown's rows", () => {
     const { default: ProgrammeTable } = await import("./ProgrammeTable");
     render(<ProgrammeTable programmes={programmes} totals={totals} yearLabel="2029-30" />);
     const table = screen.getByRole("table");
-    const vat = within(table).getByRole("row", { name: /VAT change/ });
+    // Named by what moves it: VAT on fuel duty when only fuel duty does (HH5)
+    const vat = within(table).getByRole("row", { name: /^VAT/ });
     // No before; the cut a positive amount after, as a smaller tax
     expect(vat).toHaveTextContent("—+£1+£1");
     expect(within(table).getByRole("row", { name: /Council Tax/ })).toHaveTextContent("−£2,000−£2,000—");
@@ -1286,10 +1716,21 @@ describe("the waterfall's one line", () => {
         totals={{ before: 18000, after: 18300, change: 300 }}
         steps={[step("State Pension protection", 225), step("Fuel duty deferral", 75)]}
         yearLabel="2029-30"
+        typeOf={(id) => (id === "Fuel duty deferral" ? "Fuel duty" : null)}
       />,
     );
     expect(container.querySelector(".waterfall-sentence")).toBeNull();
-    expect(container.querySelector(".waterfall-header").textContent).toBe("How each policy changes your income" + container.querySelector(".visually-hidden").textContent);
+    // The title, the fuel duty VAT line (HH5), then the sentence, read out
+    // but not shown
+    expect(container.querySelector(".waterfall-header").textContent).toBe(
+      "How each policy changes your income" + container.querySelector(".waterfall-sub").textContent + container.querySelector(".visually-hidden").textContent,
+    );
+    // The fuel duty policy moves this household: the VAT line alone, with
+    // no claim that the policy is a freeze (HH5)
+    expect(container.querySelector(".waterfall-sub").textContent).toBe(
+      "The fuel duty policy also changes the VAT on fuel, so part of its effect shows in the table's VAT row.",
+    );
+    expect(container.querySelector(".waterfall-header")).not.toHaveTextContent(/By policy/);
     const chart = container.querySelector("ol.waterfall-rows");
     const described = document.getElementById(chart.getAttribute("aria-describedby"));
     expect(described).toHaveClass("visually-hidden");
@@ -1313,7 +1754,40 @@ describe("the waterfall's one line", () => {
       "Largest gain",
       "Largest loss",
     ]);
+    // No fuel duty policy: no VAT line
+    expect(mixed.container.querySelector(".waterfall-sub")).toBeNull();
     mixed.unmount();
+
+    // A fuel duty policy that does not move this household: no VAT line
+    const still = render(
+      <NetIncomeWaterfall
+        totals={{ before: 18000, after: 18204, change: 204 }}
+        steps={[step("Zero VAT on electricity", 204), step("Fuel duty frozen", 0)]}
+        yearLabel="2027-28"
+        typeOf={(id) => (id === "Fuel duty frozen" ? "Fuel duty" : "VAT")}
+      />,
+    );
+    expect(still.container.querySelector(".waterfall-sub")).toBeNull();
+    still.unmount();
+
+    // Found by the policy's type, as the table's VAT row, not by its name
+    // (round 3): a renamed fuel duty policy keeps the line, and a name
+    // that merely says "fuel duty" does not add it
+    const renamed = render(
+      <NetIncomeWaterfall
+        totals={{ before: 18000, after: 18075, change: 75 }}
+        steps={[step("Pump prices held", 75)]}
+        yearLabel="2027-28"
+        typeOf={(id) => (id === "Pump prices held" ? "Fuel duty" : null)}
+      />,
+    );
+    expect(renamed.container.querySelector(".waterfall-sub")).toHaveTextContent(/VAT on fuel/);
+    renamed.unmount();
+    const named = render(
+      <NetIncomeWaterfall totals={{ before: 18000, after: 18075, change: 75 }} steps={[step("Fuel duty deferral", 75)]} yearLabel="2027-28" />,
+    );
+    expect(named.container.querySelector(".waterfall-sub")).toBeNull();
+    named.unmount();
 
     // One policy: no chip, the sentence still the text alternative
     const one = render(

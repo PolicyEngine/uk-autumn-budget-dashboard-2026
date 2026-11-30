@@ -502,9 +502,9 @@ def _with_companions(changes: dict) -> dict:
     year too, unless it says it means the first alone; generation refuses
     any other. A replay's record names the parameters its replay changed
     and never says that. So the Autumn Statement 2023's reset of
-    ``gov.dwp.LHA.freeze`` resets ``gov.dfc.LHA.freeze`` too, as Northern
-    Ireland's matching regulations did (the engine's parameter cites
-    NISR 2024/3 for April 2024). A companion the record sets keeps its own
+    ``gov.dwp.LHA.freeze`` reverses the matching Northern Ireland reset via
+    ``gov.dfc.LHA.freeze``. NISR 2024/3 changed the January determinations
+    used to set the April rates. A companion the record sets keeps its own
     values, and one the engine lacks is left out, as the guard leaves it.
     """
     from uk_budget_data.measure_templates import _validate_parameter_path

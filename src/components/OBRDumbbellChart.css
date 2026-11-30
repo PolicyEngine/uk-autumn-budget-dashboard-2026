@@ -17,8 +17,15 @@
 /* The hovered or focused row: its band is stronger (drawn in the chart)
    and its name and difference are in bold, so the row reads across */
 .obr-dumbbell-row.is-active .mrl-svg-name,
+.obr-dumbbell-row.is-selected .mrl-svg-name,
+.obr-dumbbell-row.is-selected .obr-dumbbell-difference,
 .obr-dumbbell-row.is-active .obr-dumbbell-difference {
   font-weight: 600;
+}
+
+/* Rows that select a policy for the panel: a pointer, and the hover tint */
+.obr-dumbbell-row[role="button"] {
+  cursor: pointer;
 }
 
 .obr-dumbbell-row:focus {
@@ -82,6 +89,12 @@
   border-radius: 50%;
 }
 
+/* Ours on the official costing's basis: a smaller ring, as in the chart */
+.obr-dumbbell-key-ring.is-basis {
+  width: 10px;
+  height: 10px;
+}
+
 .obr-dumbbell-legend .obr-dumbbell-legend-title {
   color: var(--pe-gray-600);
 }
@@ -112,6 +125,22 @@
 @media (prefers-reduced-motion: reduce) {
   .obr-dumbbell-move,
   .obr-dumbbell-dot-move {
+    transition: none;
+  }
+}
+
+/* A change of selection: the tints fade and the accent bar slides */
+.obr-dumbbell-band {
+  transition: fill 200ms ease-out;
+}
+
+.obr-dumbbell-accent {
+  transition: transform 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obr-dumbbell-band,
+  .obr-dumbbell-accent {
     transition: none;
   }
 }

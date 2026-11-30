@@ -2,7 +2,7 @@ import { cloneElement } from "react";
 import { describe, it, expect, vi } from "vitest";
 import fc from "fast-check";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import BudgetaryImpactChart, { measureOrder } from "./BudgetaryImpactChart";
+import BudgetaryImpactChart, { measureOrder, revenueInfo } from "./BudgetaryImpactChart";
 import { ABOUT_THIS_CHART } from "./ChartMoreInfo";
 import { buildMeasureCatalogue, MeasureCatalogueProvider } from "../utils/measureCatalogue";
 import { ALPHA, BETA, measureCatalogueFixture, YEAR } from "../test/measureCatalogueFixture";
@@ -119,6 +119,11 @@ describe("BudgetaryImpactChart", () => {
       expect(ticks).toContain("2026-27");
       fireEvent.click(screen.getByRole("button", { name: /About this chart/ }));
       expect(container).not.toHaveTextContent(/before the years shown/i);
+      // The net line names both gaps from a combined run and links to them
+      // (critic W1, round 3)
+      expect(container).toHaveTextContent(/leaves out interactions between them\./);
+      expect(container).not.toHaveTextContent(/difference between the baselines/);
+      expect(screen.getByRole("link", { name: "Policies added up" })).toHaveAttribute("href", "?tab=methodology#method-limitations");
     });
 
     it("is absent when the data starts at 2027-28", () => {
@@ -173,15 +178,20 @@ describe("BudgetaryImpactChart's About this chart", () => {
   };
 
   it("on this Budget's page, links to Methodology", () => {
-    expect(about({}).links).toEqual([expect.stringMatching(/^\?tab=methodology#/)]);
+    expect(about({}).links).toEqual([
+      expect.stringMatching(/^\?tab=methodology#/),
+      expect.stringMatching(/^\?tab=methodology#/),
+    ]);
   });
 
   it("on a past event's page, says the same and links to no Methodology", () => {
     const own = about({});
     const past = about({ pastEvent: true });
     expect(past.links).toEqual([]);
-    expect(past.how).toEqual(own.how);
-    expect(past.how.length).toBeGreaterThan(0);
+    expect(past.how).toEqual([
+      own.how[0],
+      "So it leaves out interactions between them.",
+    ]);
   });
 });
 
@@ -217,5 +227,23 @@ describe("BudgetaryImpactChart for a past event", () => {
     const past = note({ pastEvent: true });
     expect(past).toMatch(/^None of the selected policies changes revenue in 2027-28 to 2028-29\.$/);
     expect(past).not.toMatch(/winter|in force/);
+  });
+});
+
+describe("what the revenue chart's About says of its net line", () => {
+  it("names the combined run when the net line is one, and how far it is from the bars", () => {
+    const run = revenueInfo([{ year: 2027, netImpact: 0.6996, barsSum: 0.7, netFromPackage: true }]);
+    expect(run.how).toEqual([
+      "Each bar is one policy on its own against current law; the net line is all the policies run together, so it captures the interactions between them.",
+      "Here the interactions come to under £1m a year: the net line and the bars added up agree within £1m.",
+    ]);
+    const apart = revenueInfo([{ year: 2027, netImpact: 0.65, barsSum: 0.7, netFromPackage: true }]);
+    expect(apart.how[1]).toBe("Here the interactions come to up to £50m a year: the gap between the net line and the bars added up.");
+  });
+
+  it("says the net line adds up the bars without one", () => {
+    expect(revenueInfo([{ year: 2027, netImpact: 0.7 }]).how[0]).toBe(
+      "Each bar is one policy on its own against current law; the net line adds up the bars.",
+    );
   });
 });

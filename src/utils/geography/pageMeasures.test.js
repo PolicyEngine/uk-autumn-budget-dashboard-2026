@@ -138,17 +138,22 @@ describe("the page's measures in the constituency views", () => {
     const catalogue = await publish(
       layerTable(IDS.filter((id) => id !== BETA)),
     );
-    expect((await show(catalogue, [BETA])).view.reason).toBe(
-      "Results by constituency are not yet published for this policy.",
-    );
-    // With no package published, every measure selected says the
-    // combination is not published: never one measure in its place, nor a
-    // sum. The held measure is not offered in the per-policy option.
+    // The left-out measure alone: the card says so (no other policy
+    // stands in for it)
+    const alone = await show(catalogue, [BETA]);
+    expect(alone.view).toMatchObject({ kind: "notice" });
+    // With no package published, the map stacks the selected measures'
+    // own rows (the left-out one counts as zero)
     const all = await show(catalogue, IDS);
-    expect(all.choice.kind).toBe("no-package");
-    expect(all.choice.reform).toBeUndefined();
-    expect(all.choice.focus.options).not.toContain(BETA);
-    expect(all.view).toEqual({ kind: "notice", reason: SELECTION_NOT_PUBLISHED, detail: null });
+    expect(all.choice).toMatchObject({ kind: "stack", members: IDS });
+    expect(all.view).toMatchObject({ kind: "rows", reform: all.choice.reform });
+    // With no run for any selected measure, the combination's notice
+    cleanup();
+    resetGeographyCache();
+    const none = await show(await publish(layerTable([])), IDS);
+    expect(none.choice.kind).toBe("no-package");
+    expect(none.choice.reform).toBeUndefined();
+    expect(none.view).toEqual({ kind: "notice", reason: SELECTION_NOT_PUBLISHED, detail: null });
   });
 
   it("reads not yet published while no table is published", async () => {
@@ -156,7 +161,7 @@ describe("the page's measures in the constituency views", () => {
     for (const selected of [[IDS[0]], IDS]) {
       expect((await show(catalogue, selected)).view).toMatchObject({
         kind: "notice",
-        reason: "Results by constituency are not yet published.",
+        reason: "We have not yet published results by constituency.",
       });
     }
   });

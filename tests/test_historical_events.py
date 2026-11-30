@@ -520,6 +520,10 @@ def test_a_past_events_artifacts_root_generates_its_own_measures(captured):
         {"reforms": [THIS_BUDGETS_MEASURE]},
         {"years": [2031]},
         {"only": "age_impact"},
+        {"dry_run": True},
+        {"national": True, "artifacts": False, "dry_run": True},
+        {"artifacts": False, "output_dir": _event_root(HISTORICAL[0]).parent},
+        {"published_package": True},
         # A worker would look an unpicklable measure up in this Budget's
         # registry, so a past event's measures never leave this process
         {"jobs": "2"},

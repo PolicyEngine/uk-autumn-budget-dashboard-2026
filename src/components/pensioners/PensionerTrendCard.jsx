@@ -6,7 +6,7 @@ import { buildChartCsv } from "../../utils/chartCsv";
 import ChartDownloadMenu from "../ChartDownloadMenu";
 import { TOOLTIP_PROPS } from "../ChartTooltip";
 import ControlBar from "../ControlBar";
-import { measureOpacity, useMeasureKey, netOpacity } from "../MeasureKey";
+import MeasureKey, { measureOpacity, useMeasureKey, netOpacity } from "../MeasureKey";
 import TitleIcon from "../TitleIcon";
 import ChartMoreInfo from "../ChartMoreInfo";
 import { BY_YEAR_METHOD } from "../methodology/anchors";
@@ -27,10 +27,10 @@ import { useDisplayYears } from "../../utils/displayYears";
 import { ALL_BAND } from "../../utils/ageImpact";
 import { legendMembership } from "../../utils/legendMembership";
 import { useMeasureCatalogue } from "../../utils/measureCatalogue";
-import { shortNameOf } from "../../utils/policyDetails";
+import { nounOf, shortNameOf } from "../../utils/policyDetails";
 import { X_AXIS_HEIGHT, plotMargin } from "../youngPeople/chartRows";
 import { cumulate, groupMeasureSeries, niceRange, signedPounds, stepAnnotations } from "../youngPeople/youngPeopleData";
-import { EndLabels, StepLabels, TrendTooltip, YearShading, about, signed, stackColumns, stepSentence } from "../youngPeople/TrendCard";
+import { StepLabels, TrendTooltip, YearShading, about, signed, stackColumns, stepSentence } from "../youngPeople/TrendCard";
 import SeriesToggle from "../SeriesToggle";
 import { pensionerMeasureSeries } from "./pensionersData";
 
@@ -48,8 +48,8 @@ const YEARS_OPTIONS = [
 ];
 
 const LINES = [
-  { key: ALL_BAND, label: "All ages", short: "All", colour: CHART_COLOURS.reference, dash: REFERENCE_DASH, width: 2, strong: true },
-  { key: FOCUS, label: FOCUS_LABEL, short: "Pens.", colour: FOCUS_COLOUR, width: 3, strong: true },
+  { key: ALL_BAND, label: "All ages", colour: CHART_COLOURS.reference, dash: REFERENCE_DASH, width: 2 },
+  { key: FOCUS, label: FOCUS_LABEL, colour: FOCUS_COLOUR, width: 3 },
 ];
 
 /**
@@ -87,18 +87,20 @@ export default function PensionerTrendCard({ rows, policies, selectedPolicies, s
 
   const measure = (id) => catalogue.byId.get(id);
   const nameOf = (id) => (measure(id) ? shortNameOf(measure(id)) : id);
-  const inSentence = (name) => (/^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+  // In a sentence or a step's label, after "the" or "No" (TrendCard)
+  const nounFor = (id) => (measure(id) ? nounOf(measure(id)) : id);
   const notes = useMemo(
     () =>
       stepAnnotations(focusSeries).map((note) => ({
         ...note,
-        text: `${nameOf(note.measureId)}${narrow ? "" : `, ${fiscalYearTick(note.year)}`}`,
+        // A step from a measure ending is labelled by its absence (TrendCard)
+        text: `${note.ends ? `No ${nounFor(note.measureId)}` : nameOf(note.measureId)}${narrow ? "" : `, ${fiscalYearTick(note.year)}`}`,
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [focusSeries, catalogue, narrow],
   );
 
-  // The measures in the breakdown, for the section's key (MeasureKey)
+  // The measures in the breakdown, for the card's key (MeasureKey)
   const members = useMemo(
     () =>
       legendMembership(catalogue, selectedPolicies, (id) =>
@@ -149,13 +151,13 @@ export default function PensionerTrendCard({ rows, policies, selectedPolicies, s
     if (later) {
       const flips = Math.sign(later.value) !== Math.sign(selected.net) && Math.abs(later.value) >= 1;
       text += flips
-        ? `; from ${fiscalYearTick(later.year)} the ${inSentence(nameOf(later.measureId))} turns this into a ${later.value >= 0 ? "gain" : "loss"} of ${about(later.value)}`
-        : `; in ${fiscalYearTick(later.year)} the ${inSentence(nameOf(later.measureId))} moves it to ${signed(later.value)}`;
+        ? `; from ${fiscalYearTick(later.year)} the ${nounFor(later.measureId)} turns this into a ${later.value >= 0 ? "gain" : "loss"} of ${about(later.value)}`
+        : `; in ${fiscalYearTick(later.year)} the ${nounFor(later.measureId)} moves it to ${signed(later.value)}`;
     }
     return `${text}.`;
   })();
   // On a phone, the steps the plot cannot label, unless the headline names them
-  const stepsLine = phone && !cumulative ? stepSentence(notes, headline, (id) => inSentence(nameOf(id))) : null;
+  const stepsLine = phone && !cumulative ? stepSentence(notes, headline, nounFor) : null;
 
   const focusAt = (year) => {
     const point = data.find((p) => p.year === year);
@@ -188,7 +190,7 @@ export default function PensionerTrendCard({ rows, policies, selectedPolicies, s
       }),
     published: focusSeries.some((point) => point.net !== null),
   };
-  const margin = plotMargin(narrow, { right: byMeasure ? 16 : narrow ? 44 : 84 });
+  const margin = plotMargin(narrow, { right: 16 });
 
   return (
     <div className="pensioners-trend">
@@ -315,9 +317,6 @@ export default function PensionerTrendCard({ rows, policies, selectedPolicies, s
                   onMouseLeave={() => setHovered(null)}
                 />
               ))}
-            {!byMeasure && (
-              <Customized component={<EndLabels data={data} lines={LINES.filter((line) => shown.includes(line.key))} hovered={hovered} onHover={setHovered} narrow={narrow} />} />
-            )}
             {!cumulative && !phone && notes.length > 0 && (
               <Customized
                 component={
@@ -347,20 +346,27 @@ export default function PensionerTrendCard({ rows, policies, selectedPolicies, s
             narrow={narrow}
           />
         )}
+        {/* By policy: the card's own measure key */}
+        {byMeasure && !key.shared && members.length > 0 && (
+          <MeasureKey members={members} netLabel="Net change" highlight={key.highlight} onHighlight={key.setHighlight} />
+        )}
       </div>
       <div className="chart-logo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={CHART_LOGO.href} alt="PolicyEngine" />
       </div>
       <div className="chart-footer">
-        {unpublished.length > 0 && (
-          <Note>Not shown: {unpublished.map((point) => fiscalYearTick(point.year)).join(", ")} (not yet published, or too few survey records).</Note>
-        )}
         <ChartMoreInfo
           members={byMeasure ? members : []}
           year={Number(selectedYear)}
           period={`in every year from ${first} to ${last}`}
-          info={{ method: BY_YEAR_METHOD }}
+          info={{
+            caveats: [
+              unpublished.length > 0 &&
+                `The chart leaves out ${unpublished.map((point) => fiscalYearTick(point.year)).join(", ")} (not yet published, or too few survey records).`,
+            ],
+            method: BY_YEAR_METHOD,
+          }}
         />
       </div>
     </div>

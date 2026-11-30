@@ -6,6 +6,7 @@ import { loadArtifact, loadManifest } from "./load";
 import { dataRoot, DEFAULT_RELEASE, HISTORICAL_RELEASES } from "./release";
 import { isPastEventPath, PAST_EVENTS_PATH } from "../../components/historical/pastEventPaths";
 import { BASE_PATH, fixtureFetch, fixtureJson } from "../../test/publicationFixture";
+import { POVERTY_FIGURES_SHOWN } from "../povertyFigures";
 
 const manifest = fixtureJson("manifest.json");
 
@@ -46,7 +47,16 @@ describe("the head's early requests", () => {
   it("requests the outlook for a link to the Pre-measures forecast or a view that reads it, under the name the page reads", async () => {
     const { OUTLOOK_PATH } = await import("../livingStandards/outlook");
     const url = `${BASE_PATH}${OUTLOOK_PATH}`;
-    for (const [address, wanted] of [["/?tab=outlook&sub=poverty", 1], ["/?tab=dashboard&sub=living", 1], ["/?tab=dashboard&sub=finances", 0]]) {
+    // Population impact's Poverty reads it only while it is shown (#336);
+    // hidden, ?sub=poverty opens Public finances
+    const poverty = POVERTY_FIGURES_SHOWN ? 1 : 0;
+    for (const [address, wanted] of [
+      ["/?tab=outlook&sub=poverty", 1],
+      ["/?tab=dashboard&sub=living", 1],
+      ["/?tab=dashboard&sub=finances", 0],
+      ["/?tab=dashboard&sub=poverty", poverty],
+      ["/?sub=poverty", poverty],
+    ]) {
       window.history.replaceState({}, "", address);
       const stub = await runScript({ artifacts: false });
       expect(stub.mock.calls.filter(([called]) => called === url)).toHaveLength(wanted);
@@ -92,7 +102,7 @@ describe("the head's early requests", () => {
   });
 });
 
-it("requests the examples' file under the name Household impact reads", async () => {
+it("requests the examples' file under the name Household calculator reads", async () => {
   const { PRESETS_FILE } = await import("../householdPresets");
   const { PRESETS_URL_FILE } = await import("./early");
   expect(PRESETS_URL_FILE).toBe(PRESETS_FILE);

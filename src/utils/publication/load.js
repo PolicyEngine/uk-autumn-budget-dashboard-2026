@@ -9,6 +9,7 @@
 
 import { cachedFile, cachedReceipt, forgetReceipt, rememberFile, rememberReceipt } from "./cache";
 import { parseTable, tableForFile, TABLES, withPovertyInequality } from "./csv";
+import { receiptDefinition } from "./definitions";
 import { receiptProblems, sha256Hex, verifyReceiptFiles } from "./digest";
 import { takeEarlyManifest, takeEarlyResponse } from "./early";
 import { assertRelease, dataRoot, DEFAULT_RELEASE, releaseFor } from "./release";
@@ -20,10 +21,15 @@ import {
   RECEIPT_FILE,
 } from "./manifest";
 import { combinedEntryFor, uniqueIds } from "./select";
+import { withholdingProblems } from "./withholding";
 
 /** The tables the national charts and headline statistics read. */
 export const DEFAULT_TABLES = [
   "budgetary_impact",
+  // Optional: a measure's figure on its official costing's basis, for the
+  // comparison with the official costings, where the generator's
+  // calculators.OFFICIAL_BASES names one (#297)
+  "official_basis",
   "distributional_impact",
   "winners_losers",
   "metrics",
@@ -139,7 +145,8 @@ async function fetchEarly(fetchImpl, url, signal) {
 /**
  * Fetch one entry's artifact from its release's data root (this Budget's
  * by default) and return its verified, typed tables, with the package
- * versions its receipt records as `engine`.
+ * versions its receipt records as `engine` and the approved definition
+ * (its commit and reform identities) as `definition`.
  *
  * No table is requested until its receipt has passed every check. Bytes
  * already verified on this page or a previous visit are read from the
@@ -211,12 +218,15 @@ export async function loadArtifact(
       loaded[tableForFile(fileName)] = parsedTable(table, digest, bytes);
     }),
   );
+  const withholding = withholdingProblems(loaded, receipt.dashboard.disclosure_floor, { partial: true });
+  if (withholding.length) throw new Error(withholding.join("; "));
   // The charts choose between the poverty and inequality measures in
   // metrics' rows, as in the flat metrics.csv
   if (loaded.metrics && loaded.poverty_inequality) {
     loaded.metrics = withPovertyInequality(loaded.metrics, loaded.poverty_inequality);
   }
   loaded.engine = receiptEngine(receipt);
+  loaded.definition = receiptDefinition(receipt);
   return loaded;
 }
 

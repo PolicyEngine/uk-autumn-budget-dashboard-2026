@@ -1,7 +1,7 @@
 """The releases the dashboard serves: this Budget, and past fiscal events.
 
 ``releases.json`` is the allow-list. Python reads it here and the page reads
-it in ``src/utils/publication/releases.js``; nothing else is served. A
+it in ``src/utils/publication/release.js``; nothing else is served. A
 release's identity is its id, name and date. A manifest authorises figures
 only for the release whose data root it sits in, and only when it names
 that release's id and date.

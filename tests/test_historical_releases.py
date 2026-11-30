@@ -351,6 +351,57 @@ def _ci_problems(world):
     return problems
 
 
+@pytest.mark.parametrize("with_manifest", [False, True])
+def test_both_public_gates_refuse_historical_views_without_an_index(
+    event_world, with_manifest
+):
+    root = event_world.data_root
+    root.mkdir(parents=True)
+    if with_manifest:
+        m.save_manifest(m.load_manifest(root), root)
+    name = "obr_comparison.csv"
+    _write_csv(root / name, HISTORICAL_OBR_COMPARISON_HEADER, [])
+    problem = f"release index: flat view files published but not bound: {name}"
+    assert problem in _ci_problems(event_world)
+    assert f"{EVENT.id}: {problem}" in _node_problems(event_world)
+
+
+def test_both_public_gates_require_historical_artifacts_to_be_listed(
+    event_world,
+):
+    manifest, args = _event_snapshot(event_world)
+    write_release_index(manifest, **args)
+    stray = (
+        event_world.data_root / "artifacts" / KEY / "unlisted" / "table.csv"
+    )
+    stray.parent.mkdir()
+    stray.write_text("year,value\n2027,0\n")
+    root = event_world.root
+    (root / "scripts").mkdir()
+    shutil.copy(
+        REPO / "scripts" / "disclosure_public_columns.json", root / "scripts"
+    )
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "public"], check=True)
+    problems = check_public_data.check(root, sign_off_required=False).problems
+    result = subprocess.run(
+        [
+            shutil.which("node") or "node",
+            "--input-type=module",
+            "-e",
+            'import { checkPublicFiles } from "./scripts/check-public-files.mjs"; console.log(JSON.stringify(checkPublicFiles(process.argv[1], new Date(), false)));',
+            str(root),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = f"{stray.relative_to(root)}: no listed manifest entry names it"
+    assert problems == [expected]
+    assert json.loads(result.stdout) == [expected]
+
+
 def test_a_past_event_publishes_from_its_own_root(event_world):
     manifest, args = _event_snapshot(event_world)
     write_release_index(manifest, **args)

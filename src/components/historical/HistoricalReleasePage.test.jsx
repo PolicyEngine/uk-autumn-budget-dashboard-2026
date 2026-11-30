@@ -172,6 +172,18 @@ describe("a past event's page", () => {
     expect(within(note).getByRole("link", { name: "scorecard" })).toHaveAttribute("href", SCORECARD_URL);
   });
 
+  it("shows the OBR and replay figures when the dashboard has no available measures", async () => {
+    const entries = Object.values(fixtureJson("manifest.json").measures);
+    const overrides = Object.fromEntries(entries.map(({ artifact }) => [`${artifact}/receipt.json`, 404]));
+    await serve({ overrides });
+    render(<HistoricalReleasePage releaseId={RELEASE.id} />);
+    await screen.findByText("No figures for this event are published yet.");
+    fireEvent.click(screen.getByRole("button", { name: "Compare with the OBR's costing" }));
+    const alpha = screen.getByRole("rowheader", { name: "Alpha" }).closest("tr");
+    expect(within(alpha).getAllByRole("cell").map((cell) => cell.textContent))
+      .toEqual(["£2.5bn", "£2.0bn", "—", "£1.9bn"]);
+  });
+
   it("shows nothing when its root holds another release's manifest", async () => {
     await serve({ identity: CURRENT_BUDGET });
     render(<HistoricalReleasePage releaseId={RELEASE.id} />);
