@@ -122,6 +122,27 @@ AREA_ROUTING_FILE = AREA_ROUTING_PATH.as_posix()
 # A receipt's top-level fields: what build_receipt_document writes, and all
 # that receipt.artifact_sha256 digests.
 RECEIPT_FIELDS = {"schema", "execution_receipt", "dashboard"}
+# PolicyEngine's receipt digest drops null object members. The dashboard
+# writer also emits some nullable fields, including those in reform identities
+# written with model_dump_json. The execution receipt already omits nulls.
+NULLABLE_RECEIPT_MEMBERS = {
+    ("dashboard", field)
+    for field in (
+        "members",
+        "member_outputs_sha256",
+        "composition",
+        "config_baseline",
+        "dataset_years",
+    )
+} | {
+    (*identity, field)
+    for identity in (
+        ("dashboard", "config_baseline"),
+        ("dashboard", "members", None, "baseline"),
+        ("dashboard", "members", None, "reform"),
+    )
+    for field in ("name", "representation", "reform_sha256")
+}
 
 NATIONAL_TABLE = "national_table"
 SYNTHETIC_HOUSEHOLD = "synthetic_household"
@@ -373,6 +394,23 @@ VOLATILE_SHAPES = {
 }
 
 
+def _has_unexpected_null(value, path=()) -> bool:
+    """Whether an object member is null where the receipt writer omits it."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            member = (*path, key)
+            if child is None:
+                if member not in NULLABLE_RECEIPT_MEMBERS:
+                    return True
+            elif _has_unexpected_null(child, member):
+                return True
+    elif isinstance(value, list):
+        return any(
+            _has_unexpected_null(child, (*path, None)) for child in value
+        )
+    return False
+
+
 def _receipt_problems(
     key: str, entry: m.Entry, document, data: bytes, where: str
 ) -> list[str]:
@@ -383,7 +421,7 @@ def _receipt_problems(
         return [f"{where}: not a receipt"]
     dashboard = document["dashboard"]
     problems = []
-    if set(document) != RECEIPT_FIELDS:
+    if set(document) != RECEIPT_FIELDS or _has_unexpected_null(document):
         problems.append(
             f"{where}: holds fields its artifact digest does not cover"
         )
