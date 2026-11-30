@@ -16,9 +16,9 @@ import "./OBRDumbbellChart.css";
  * costing, and a neutral line between them. A column on the right gives
  * the difference, PolicyEngine minus official, in £bn. Where the two
  * round to the same figure, the dot sits inside the ring and one label
- * reads "£0.4bn, same"; where they round equal to £0.1bn but not to
- * £0.01bn, the row takes two decimals (−£0.53bn vs −£0.55bn, a difference
- * of −£0.02bn), so visibly apart dots never read "same".
+ * reads "£400m, same". The row takes two decimals when that distinguishes
+ * figures that round equal to £0.1bn (−£2.51bn vs −£2.53bn, a difference
+ * of +£20m).
  *
  * Every second row sits on a faint band (--c-row-band), and the hovered or
  * focused row's band is stronger (--c-hover) with its name and difference
@@ -89,8 +89,7 @@ export function formatDifference(value, decimals = 1) {
 
 /**
  * A row's precision: one decimal, or two where the two figures round equal
- * to £0.1bn but not to £0.01bn (−£0.53bn vs −£0.55bn, never "−£0.5bn,
- * same" beside dots that are visibly apart).
+ * to £0.1bn and differ at £0.01bn (−£2.51bn vs −£2.53bn).
  */
 export function rowDecimals(pe, obr) {
   if (!isValue(pe) || !isValue(obr)) return 1;
