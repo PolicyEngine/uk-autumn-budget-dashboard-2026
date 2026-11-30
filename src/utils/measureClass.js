@@ -5,17 +5,15 @@ import { UNMODELLED_MEASURES } from "./unmodelledMeasures";
  * The three classes a Budget policy is in, as the Policies tab shows them:
  *
  * - "population": modelled for the whole population and for any household.
- *   The manifest's published measures (utils/measureCatalogue.jsx), under
- *   "Policies we model", in every chart, the maps and the package.
+ *   The publishable measures in the catalogue (utils/measureCatalogue.jsx),
+ *   shown under "Policies we model".
  * - "household": modelled for one household only, in the Household
  *   calculator (utils/calculatorOnlyMeasures.js, the one list of them), and
  *   in no national figure.
  * - "none": not modelled at all (utils/unmodelledMeasures.js).
  *
- * A household-only measure keeps its card's words in unmodelledMeasures.js
- * (its `card` names it there), so the card moves between "Budget policies
- * we do not model" and "Policies we model for households only" by an edit
- * to calculatorOnlyMeasures.js alone.
+ * A card's `measureId` identifies its reform even when the measure moves
+ * out of the calculator-only registry and into the publication.
  */
 export const MEASURE_CLASSES = Object.freeze(["population", "household", "none"]);
 
@@ -37,27 +35,16 @@ export function classOf(id, { published = [], calculatorOnly = CALCULATOR_ONLY_M
 }
 
 /**
- * The not-modelled list's cards (utils/unmodelledMeasures.js) by class,
- * each in the list's order:
- * - `household`: the cards of the calculator-only measures, each with its
- *   measure's id (`measure`) for the calculator link;
- * - `population`: the cards of calculator-only measures since published,
- *   shown by neither section (Policies we model has the published card);
- * - `none`: every other card.
- * With no calculator-only card, `none` is the list itself, so the page
- * reads as it did before this class.
+ * The cards in each class, in the list's order. Policies we model already
+ * shows published reforms, so the other two sections use only `household`
+ * and `none`.
  */
 export function splitUnmodelled(measures = UNMODELLED_MEASURES, { calculatorOnly = CALCULATOR_ONLY_MEASURES, published = [] } = {}) {
-  const byCard = new Map(
-    Object.values(calculatorOnly)
-      .filter(({ card }) => card)
-      .map(({ id, card }) => [card, { id, cls: classOf(id, { published, calculatorOnly }) }]),
-  );
-  if (byCard.size === 0) return { population: [], household: [], none: measures };
-  const cls = ({ id }) => byCard.get(id)?.cls ?? "none";
-  return {
-    population: measures.filter((measure) => cls(measure) === "population"),
-    household: measures.filter((measure) => cls(measure) === "household").map((measure) => ({ ...measure, measure: byCard.get(measure.id).id })),
-    none: measures.filter((measure) => cls(measure) === "none"),
-  };
+  const split = { population: [], household: [], none: [] };
+  for (const measure of measures) {
+    const cls = measure.measureId ? classOf(measure.measureId, { published, calculatorOnly }) : "none";
+    split[cls].push(measure);
+  }
+  if (split.none.length === measures.length) split.none = measures;
+  return split;
 }

@@ -6,33 +6,19 @@ import { CALCULATOR_ONLY_MEASURES, isCalculatorOnly, withCalculatorOnly, without
 import { HOUSEHOLD_ONLY_TITLE, MEASURE_CLASSES, classOf, householdOnlyLine, splitUnmodelled } from "./measureClass";
 import { UNMODELLED_MEASURES } from "./unmodelledMeasures";
 
-// A not-modelled list (cards c0, c1, ...), calculator-only measures (m0,
-// m1, ...) that may name a card in it, one outside it or none, and the
-// published ids, which may include calculator-only ones
+// Cards may name a reform. Its membership in the publication and the
+// calculator-only registry varies independently.
 const world = fc
   .record({
     cards: fc.uniqueArray(fc.integer({ min: 0, max: 30 }), { maxLength: 18 }),
-    measures: fc.uniqueArray(fc.integer({ min: 0, max: 12 }), { maxLength: 6 }),
+    calculatorOnly: fc.uniqueArray(fc.integer({ min: 0, max: 30 }), { maxLength: 12 }),
+    published: fc.uniqueArray(fc.integer({ min: 0, max: 30 }), { maxLength: 12 }),
   })
-  .chain(({ cards, measures }) =>
-    fc.record({
-      list: fc.constant(cards.map((n) => ({ id: `c${n}`, name: `Card ${n}` }))),
-      calculatorOnly: fc
-        .tuple(...measures.map(() => fc.option(fc.integer({ min: 0, max: 40 }), { nil: undefined })))
-        .map((picks) =>
-          Object.fromEntries(
-            measures.map((n, index) => [`m${n}`, { id: `m${n}`, name: `Measure ${n}`, note: "", ...(picks[index] === undefined ? {} : { card: `c${picks[index]}` }) }]),
-          ),
-        ),
-      published: fc.subarray([...measures.map((n) => `m${n}`), "p0", "p1", "p2"]),
-    }),
-  )
-  // A card names one measure at most (calculatorOnlyMeasures.js; a test
-  // below checks the real list)
-  .filter(({ calculatorOnly }) => {
-    const cards = Object.values(calculatorOnly).map(({ card }) => card).filter(Boolean);
-    return new Set(cards).size === cards.length;
-  });
+  .map(({ cards, calculatorOnly, published }) => ({
+    list: cards.map((n) => ({ id: `c${n}`, name: `Card ${n}`, measureId: n % 2 === 0 ? `m${n}` : undefined })),
+    calculatorOnly: Object.fromEntries(calculatorOnly.map((n) => [`m${n}`, { id: `m${n}` }])),
+    published: published.map((n) => `m${n}`),
+  }));
 
 const ids = (items) => items.map(({ id }) => id);
 const isSubsequence = (part, whole) => {
@@ -67,38 +53,26 @@ describe("the three classes (measureClass.js)", () => {
     );
   });
 
-  it("give a household-only card the calculator-only measure that names it, never a published one", () => {
+  it("keep each card's words and classify its reform using the publication and registry", () => {
     fc.assert(
       fc.property(world, ({ list, calculatorOnly, published }) => {
         const split = splitUnmodelled(list, { calculatorOnly, published });
-        for (const card of split.household) {
-          expect(calculatorOnly[card.measure].card).toBe(card.id);
-          expect(published).not.toContain(card.measure);
-          // The card's own words, unchanged
-          expect(card).toEqual({ ...list.find(({ id }) => id === card.id), measure: card.measure });
-        }
-        // Every card a calculator-only measure names is household-only
-        // until we publish that measure, and then in neither section
-        for (const { id, card } of Object.values(calculatorOnly)) {
-          if (!card || !ids(list).includes(card)) continue;
-          expect(ids(published.includes(id) ? split.population : split.household)).toContain(card);
-          expect(ids(split.none)).not.toContain(card);
+        for (const card of list) {
+          const { measureId } = card;
+          const expected = published.includes(measureId) ? "population" : Object.hasOwn(calculatorOnly, measureId) ? "household" : "none";
+          expect(split[expected].find(({ id }) => id === card.id)).toBe(card);
         }
       }),
     );
   });
 
-  it("leave the not-modelled list as it is when no calculator-only measure names a card in it", () => {
+  it("leave the not-modelled list as it is when none of its cards are modelled", () => {
     fc.assert(
       fc.property(world, ({ list, calculatorOnly, published }) => {
-        const bare = Object.fromEntries(Object.entries(calculatorOnly).map(([id, { card, ...rest }]) => [id, rest]));
-        // No card named at all: the very list, so the section renders as before
-        expect(splitUnmodelled(list, { calculatorOnly: bare, published })).toEqual({ population: [], household: [], none: list });
-        expect(splitUnmodelled(list, { calculatorOnly: bare, published }).none).toBe(list);
-        expect(splitUnmodelled(list, { calculatorOnly: {}, published }).none).toBe(list);
-        // Cards named outside the list: the same cards, in the same order
-        const outside = Object.fromEntries(Object.entries(calculatorOnly).map(([id, measure]) => [id, { ...measure, card: `outside-${id}` }]));
-        expect(splitUnmodelled(list, { calculatorOnly: outside, published }).none).toEqual(list);
+        const bare = list.map(({ id, name }) => ({ id, name }));
+        expect(splitUnmodelled(bare, { calculatorOnly, published })).toEqual({ population: [], household: [], none: bare });
+        expect(splitUnmodelled(bare, { calculatorOnly, published }).none).toBe(bare);
+        expect(splitUnmodelled(list, { calculatorOnly: {} }).none).toBe(list);
       }),
     );
   });
@@ -136,23 +110,25 @@ describe("the calculator-only measures' requests (calculatorOnlyMeasures.js)", (
 });
 
 describe("the page's own lists", () => {
-  it("name, for each calculator-only measure with a card, one card the not-modelled list has", () => {
-    const cards = Object.values(CALCULATOR_ONLY_MEASURES).map(({ card }) => card).filter(Boolean);
-    expect(new Set(cards).size).toBe(cards.length);
-    for (const card of cards) expect(ids(UNMODELLED_MEASURES), card).toContain(card);
+  it("give every calculator-only measure exactly one card", () => {
+    const measureIds = splitUnmodelled().household.map(({ measureId }) => measureId);
+    expect(measureIds.sort()).toEqual(Object.keys(CALCULATOR_ONLY_MEASURES).sort());
   });
 
-  it("show the savings income tax rise and the cash ISA limit as household-only, on their cards, until we publish them", () => {
+  it("move a published measure out of both sections even after it leaves the calculator-only registry", () => {
     const split = splitUnmodelled();
-    expect(split.household.map(({ id, measure }) => [id, measure])).toEqual([
+    expect(split.household.map(({ id, measureId }) => [id, measureId])).toEqual([
       ["savings-income-tax", "savings_income_rates_up"],
+      ["machine-games-duty", "machine_games_duty_rise"],
       ["cash-isa-limit", "cash_isa_limit_kept"],
     ]);
-    expect(ids(split.none)).not.toContain("savings-income-tax");
-    expect(ids(split.none)).not.toContain("cash-isa-limit");
-    expect(split.none).toHaveLength(UNMODELLED_MEASURES.length - 2);
-    expect(ids(splitUnmodelled(undefined, { published: ["savings_income_rates_up"] }).household)).toEqual(["cash-isa-limit"]);
-    expect(splitUnmodelled(undefined, { published: ["savings_income_rates_up", "cash_isa_limit_kept"] }).household).toEqual([]);
+    expect(split.none).toHaveLength(UNMODELLED_MEASURES.length - 3);
+    const calculatorOnly = { ...CALCULATOR_ONLY_MEASURES };
+    delete calculatorOnly.savings_income_rates_up;
+    const after = splitUnmodelled(undefined, { calculatorOnly, published: ["savings_income_rates_up"] });
+    expect(ids(after.population)).toEqual(["savings-income-tax"]);
+    expect(ids(after.household)).toEqual(["machine-games-duty", "cash-isa-limit"]);
+    expect(ids(after.none)).not.toContain("savings-income-tax");
   });
 
   // No household-only measure in any national figure: the manifest, its

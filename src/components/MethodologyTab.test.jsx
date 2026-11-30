@@ -9,6 +9,7 @@ import { METHOD_ANCHORS } from "./methodology/anchors";
 import { unavailableMeasures } from "./methodology/measures";
 import { buildMeasureCatalogue, MeasureCatalogueProvider } from "../utils/measureCatalogue";
 import { measureCatalogueFixture } from "../test/measureCatalogueFixture";
+import { OPEN_VIEW_EVENT } from "../utils/methodLink";
 import { POVERTY_FIGURES_SHOWN, WITHHELD_SENTENCE } from "../utils/povertyFigures";
 const catalogue = buildMeasureCatalogue(measureCatalogueFixture());
 const UNAVAILABLE = unavailableMeasures(catalogue);
@@ -176,27 +177,35 @@ describe("MethodologyTab", () => {
 
   it("says why some Budget policies are not modelled and links to their list on Policies, listing none itself", () => {
     // Each fact once: the list and each reason live at the foot of Policies
-    const onShowTab = vi.fn();
-    renderTab(onShowTab);
+    renderTab();
     const card = screen.getByRole("button", { name: "Not modelled" }).closest(".method-topic");
     expect(card.querySelectorAll("li")).toHaveLength(0);
     expect(card).toHaveTextContent("cannot be costed household by household");
     const link = within(card).getByRole("link", { name: "Budget policies we do not model", hidden: true });
     expect(link).toHaveAttribute("href", "?tab=policies#budget-measures-not-modelled");
-    fireEvent.click(link);
-    expect(onShowTab).toHaveBeenLastCalledWith("policies");
+    const openView = vi.fn();
+    window.addEventListener(OPEN_VIEW_EVENT, openView, { once: true });
+    expect(fireEvent.click(link)).toBe(false);
+    expect(openView).toHaveBeenCalledWith(expect.objectContaining({
+      detail: { tab: "policies", anchor: "budget-measures-not-modelled" },
+    }));
     expect(card.textContent).not.toMatch(/£|\d+(\.\d+)?%/);
   });
 
   it("says we model some for households only and links to them on Policies, with the cards' own reason", () => {
-    const onShowTab = vi.fn();
-    renderTab(onShowTab);
+    renderTab();
     const card = screen.getByRole("button", { name: "Not modelled" }).closest(".method-topic");
     expect(card).toHaveTextContent("We model others for one household at a time, in the Household calculator, and leave them out of every national figure");
     const link = within(card).getByRole("link", { name: "Policies we model for households only", hidden: true });
     expect(link).toHaveAttribute("href", "?tab=policies#budget-measures-household-only");
-    fireEvent.click(link);
-    expect(onShowTab).toHaveBeenLastCalledWith("policies");
+    const openView = vi.fn();
+    window.addEventListener(OPEN_VIEW_EVENT, openView, { once: true });
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(openView).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(openView).toHaveBeenCalledWith(expect.objectContaining({
+      detail: { tab: "policies", anchor: "budget-measures-household-only" },
+    }));
     // The card says why (#297: calibrated on a different basis, not missing ISA interest)
     expect(card.textContent).not.toMatch(/miss(?:es)? ISA interest/);
   });

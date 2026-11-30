@@ -103,7 +103,7 @@ function Costing({ measure }) {
           <tbody>
             {costingRows(measure).map(({ key, label, values, hidden }) => (
               <tr key={key} className={key === "total" ? "is-total" : undefined}>
-                {/* Named only where there are several rows; screen readers always hear it */}
+                {/* A lone Table 6.1 row number is visible to screen readers only. */}
                 <th scope="row" className={hidden ? "is-hidden" : undefined}>
                   {label}
                 </th>
@@ -141,9 +141,8 @@ const legacyPoints = (measure) =>
  * modelled cards' own style, kept compact: the category and name, the
  * summary line, At a glance (Starts and Ends; no timeline), What changes
  * as the card's picture (UnmodelledVisual.jsx), the labelled bullets, then
- * in the footer one disclosure, Treasury costing, styled as About this
- * result: the Treasury's six years as a strip, the sources and the Table
- * 6.1 rows. The words are the entry's own (utils/unmodelledMeasures.js).
+ * in the footer a costing disclosure with six years of figures and their
+ * sources. The words are the entry's own (utils/unmodelledMeasures.js).
  * `anchor` prefixes the card's id; `lead` goes first in the footer (a
  * household-only card's calculator link).
  */
@@ -313,23 +312,18 @@ export default function UnmodelledMeasures({ measures = UNMODELLED_MEASURES, pub
 }
 
 /**
- * "Policies we model for households only" (utils/measureClass.js): the
- * Budget policies the Household calculator always includes for a household
- * (utils/calculatorOnlyMeasures.js) that no national figure includes, drawn
- * like the not-modelled cards, each with a link to the calculator.
- * Never a figure of ours: only the Treasury's costing. Nothing when there
- * are none, so the tab reads as it did before the class.
- */
-/**
  * A household-only card's last point says what leaves the measure out: the
  * national results, not the model (its words stay the entry's own).
  */
 export const HOUSEHOLD_ONLY_WHY_LABEL = "Why the national results leave it out";
 const withHouseholdOnlyLabel = (measure) => ({
   ...measure,
-  points: measure.points?.map((point) => (point.label === "Why we leave it out" ? { ...point, label: HOUSEHOLD_ONLY_WHY_LABEL } : point)),
+  points: (measure.points ?? legacyPoints(measure)).map((point) =>
+    point.label === "Why we leave it out" ? { ...point, label: HOUSEHOLD_ONLY_WHY_LABEL } : point,
+  ),
 });
 
+/** Shows household-only policies with official costings and calculator links. */
 export function HouseholdOnlyMeasures({ measures = UNMODELLED_MEASURES, published = [], onShowTab = null }) {
   const items = splitUnmodelled(measures, { published }).household;
   if (!items.length) return null;

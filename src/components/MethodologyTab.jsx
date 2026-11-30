@@ -135,7 +135,12 @@ function ViewLink({ tab, sub, age, hash, onShowTab, className, children }) {
       className={className}
       href={`?tab=${tab}${sub ? `&sub=${sub}` : ""}${age ? `&age=${age}` : ""}${hash ? `#${hash}` : ""}`}
       onClick={(event) => {
+        if (!onShowTab || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
+        if (hash && !sub) {
+          window.dispatchEvent(new CustomEvent(OPEN_VIEW_EVENT, { detail: { tab, anchor: hash } }));
+          return;
+        }
         // By age's group (?age=) goes with its sub-tab
         if (sub && age) onShowTab(tab, sub, { age });
         else if (sub) onShowTab(tab, sub);
@@ -428,7 +433,7 @@ function MethodologyTab({ onShowTab }) {
           <Topic title="Not modelled" preview="Why some Budget policies have no figures here">
             <p className="method-more">
               Some Budget policies act on something the model or its survey data do not hold, such as
-              prices, ISAs or business mileage, or have rules not yet published, so they cannot be
+              prices or business mileage, or have rules not yet published, so they cannot be
               costed household by household.{" "}
               {householdOnly ? (
                 <>

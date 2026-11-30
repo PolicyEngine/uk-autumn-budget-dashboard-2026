@@ -89,9 +89,9 @@ describe("the unmodelled measures (unmodelledMeasures.js)", () => {
   });
 
   it("leave out the measures the dashboard models", () => {
-    const names = UNMODELLED_MEASURES.map((measure) => measure.name).join(" | ");
+    const names = NOT_MODELLED.map((measure) => measure.name).join(" | ");
     expect(names).not.toMatch(
-      /fuel duty|VAT|Household Energy Payment|Pension Tax Allowance|Carer's Allowance|Trading Allowance|property income|savings income/i,
+      /fuel duty|VAT|Household Energy Payment|Pension Tax Allowance|Carer's Allowance|Trading Allowance|property income|savings income|cash ISA limit|Machine Games Duty/i,
     );
   });
 
@@ -280,7 +280,12 @@ describe("UnmodelledMeasures", () => {
   });
 
   it("links our policy brief in the footer of a card we have one for: the adjusted Triple Lock's", () => {
-    render(<UnmodelledMeasures />);
+    render(
+      <>
+        <HouseholdOnlyMeasures />
+        <UnmodelledMeasures />
+      </>,
+    );
     open();
     // The cards explainers.js names, each with its post
     const briefed = UNMODELLED_MEASURES.filter(({ id }) => explainerFor(id));
@@ -288,7 +293,7 @@ describe("UnmodelledMeasures", () => {
       "adjusted-triple-lock": "https://www.policyengine.org/uk/research/uk-triple-lock-budget-2026",
     });
     for (const { id } of UNMODELLED_MEASURES) {
-      const card = document.getElementById(`unmodelled-${id}`);
+      const card = document.getElementById(`unmodelled-${id}`) ?? document.getElementById(`household-only-${id}`);
       const links = within(card).queryAllByRole("link", { name: /^Read policy brief/ });
       const explainer = explainerFor(id);
       if (!explainer) {
@@ -425,21 +430,25 @@ describe("HouseholdOnlyMeasures", () => {
         <UnmodelledMeasures />
       </>,
     );
-    expect(HOUSEHOLD_ONLY.map(({ id }) => id)).toEqual(["savings-income-tax", "cash-isa-limit"]);
+    expect(HOUSEHOLD_ONLY.map(({ id }) => id)).toEqual(["savings-income-tax", "machine-games-duty", "cash-isa-limit"]);
     const heading = within(section()).getByRole("heading", { level: 2, name: HOUSEHOLD_ONLY_TITLE });
     expect(heading.closest(".section-heading")).toBeTruthy();
-    expect(section()).toHaveTextContent(householdOnlyLine(2));
-    expect(items().map((item) => item.id)).toEqual(["household-only-savings-income-tax", "household-only-cash-isa-limit"]);
+    expect(section()).toHaveTextContent(householdOnlyLine(3));
+    expect(items().map((item) => item.id)).toEqual([
+      "household-only-savings-income-tax",
+      "household-only-machine-games-duty",
+      "household-only-cash-isa-limit",
+    ]);
     expect(items().map((item) => within(item).getByRole("heading", { level: 3 }).textContent)).toEqual([
       "Tax on savings interest up 2 points",
+      "Machine Games Duty up from 20% to 25%",
       "Cash ISA limit kept at £20,000",
     ]);
     open();
-    expect(document.getElementById("unmodelled-savings-income-tax")).toBeNull();
-    expect(document.getElementById("unmodelled-cash-isa-limit")).toBeNull();
+    for (const { id } of HOUSEHOLD_ONLY) expect(document.getElementById(`unmodelled-${id}`)).toBeNull();
   });
 
-  it("says the savings measure is held back from this release in its Why we leave it out point", () => {
+  it("says why the national results leave the savings measure out", () => {
     render(<HouseholdOnlyMeasures />);
     const why = (measure) => measure.points.find((point) => point.label === "Why we leave it out").text;
     const held = UNMODELLED_MEASURES.filter((measure) => /^Held back\b/.test(why(measure)));
@@ -467,8 +476,16 @@ describe("HouseholdOnlyMeasures", () => {
     expect(measure.reason).toBe("data");
     const card = document.getElementById("household-only-cash-isa-limit");
     expect(card.querySelector(".policy-card-points")).toHaveTextContent(
-      /Household calculator only, not the national results: our data lack ISA payments\./,
+      "Our survey data lack payments into cash ISAs.",
     );
+  });
+
+  it("distinguishes the modelled Machine Games Duty rate rise from the later move to suppliers", () => {
+    render(<HouseholdOnlyMeasures />);
+    const card = within(document.getElementById("household-only-machine-games-duty"));
+    expect(card.getByText("The calculator estimates only the rate rise using losses on higher-stake machines.")).toBeInTheDocument();
+    fireEvent.click(card.getByRole("button", { name: "Treasury costing" }));
+    expect(card.getByText(/Row 56 also covers moving the duty to machine suppliers/)).toBeInTheDocument();
   });
 
   // Max, 28 Oct: cite the primary source, the OBR's certified breakdown
@@ -523,12 +540,14 @@ describe("HouseholdOnlyMeasures", () => {
   it("links each card to the Household calculator, switched to in place", () => {
     const onShowTab = vi.fn();
     render(<HouseholdOnlyMeasures onShowTab={onShowTab} />);
+    for (const card of items()) {
+      const line = card.querySelector(".umm-calculator");
+      // Always: every household request carries it (calculatorOnlyMeasures.js, #306)
+      expect(line).toHaveTextContent(/^The Household calculator always includes it\.$/);
+      // First in the footer, before the costing
+      expect(line.compareDocumentPosition(card.querySelector(".policy-card-modelling")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     const card = items()[0];
-    const line = card.querySelector(".umm-calculator");
-    // Always: every household request carries it (calculatorOnlyMeasures.js, #306)
-    expect(line).toHaveTextContent(/^The Household calculator always includes it\.$/);
-    // First in the footer, before the costing
-    expect(line.compareDocumentPosition(card.querySelector(".policy-card-modelling")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const link = within(card).getByRole("link", { name: "Household calculator" });
     expect(link).toHaveAttribute("href", "?tab=household");
     // A modified click opens a new tab or window, as the browser does
@@ -545,7 +564,7 @@ describe("HouseholdOnlyMeasures", () => {
     const text = section().textContent;
     // Every comparison of ours with the official costing (obrDeviationNotes.js),
     // which hold our national figures, stays off it
-    const notes = ["savings_income_rates_up", "cash_isa_limit_kept"].flatMap((id) => [
+    const notes = HOUSEHOLD_ONLY.map(({ measureId }) => measureId).flatMap((id) => [
       OBR_DEVIATION_NOTES[id],
       NOT_COMPARABLE_SHORT[id],
       OBR_COMPARISON_BASES[id],
@@ -562,9 +581,9 @@ describe("HouseholdOnlyMeasures", () => {
   });
 
   it("shows nothing once we publish the measure, or with no household-only card, and the not-modelled section then has no copy either", () => {
-    const { container: one } = render(<HouseholdOnlyMeasures published={["savings_income_rates_up"]} />);
+    const { container: one } = render(<HouseholdOnlyMeasures published={["savings_income_rates_up", "machine_games_duty_rise"]} />);
     expect([...one.querySelectorAll(".umm-list > .policy-card")].map((item) => item.id)).toEqual(["household-only-cash-isa-limit"]);
-    const { container } = render(<HouseholdOnlyMeasures published={["savings_income_rates_up", "cash_isa_limit_kept"]} />);
+    const { container } = render(<HouseholdOnlyMeasures published={HOUSEHOLD_ONLY.map(({ measureId }) => measureId)} />);
     expect(container).toBeEmptyDOMElement();
     const { container: none } = render(<HouseholdOnlyMeasures measures={NOT_MODELLED} />);
     expect(none).toBeEmptyDOMElement();
