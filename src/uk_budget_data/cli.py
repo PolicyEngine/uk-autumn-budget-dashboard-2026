@@ -527,11 +527,14 @@ def run_generate(parsed: argparse.Namespace) -> int:
 
     try:
         release = _generation_release(parsed)
+        if getattr(parsed, "national", False) and (
+            release.historical
+            or releases.release_for_root(parsed.output_dir).historical
+        ):
+            raise historical_events.EventImportError(
+                "--national is only available for the current Budget"
+            )
         if release.historical:
-            if getattr(parsed, "national", False):
-                raise historical_events.EventImportError(
-                    "--national is only available for the current Budget"
-                )
             if getattr(parsed, "published_package", False):
                 raise historical_events.EventImportError(
                     "--published-package is only available for the current Budget"

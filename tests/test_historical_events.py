@@ -522,6 +522,13 @@ def test_a_past_events_artifacts_root_generates_its_own_measures(captured):
         {"only": "age_impact"},
         {"dry_run": True},
         {"national": True, "artifacts": False, "dry_run": True},
+        {
+            "national": True,
+            "artifacts": False,
+            "dry_run": True,
+            "artifacts_root": Path("public/data/artifacts"),
+            "output_dir": _event_root(HISTORICAL[0]).parent,
+        },
         {"artifacts": False, "output_dir": _event_root(HISTORICAL[0]).parent},
         {"published_package": True},
         # A worker would look an unpicklable measure up in this Budget's
@@ -535,7 +542,7 @@ def test_a_past_event_refuses_what_is_not_its_own(captured, overrides):
     from uk_budget_data import cli
 
     release = HISTORICAL[0]
-    parsed = _parsed(artifacts_root=_event_root(release), **overrides)
+    parsed = _parsed(**({"artifacts_root": _event_root(release)} | overrides))
     assert cli.run_generate(parsed) == 1
     assert captured == []
 
