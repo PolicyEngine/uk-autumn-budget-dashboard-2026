@@ -512,14 +512,13 @@ def _with_companions(changes: dict) -> dict:
 
     completed = dict(changes)
     for path, companion, _ in COMPANIONS:
-        if (
-            path in changes
-            and companion not in changes
-            and installed(companion)
-        ):
-            # The values are the parameter's, already decoded and checked
+        if path in changes and installed(companion):
+            # Keep the replay's explicit values and fill only missing years.
             _validate_parameter_path(companion)
-            completed[companion] = dict(changes[path])
+            completed[companion] = {
+                **changes[path],
+                **changes.get(companion, {}),
+            }
     return completed
 
 

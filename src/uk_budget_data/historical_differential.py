@@ -193,7 +193,7 @@ def report(document: dict, figures: dict[str, dict], rows: list[dict]) -> str:
         f"- Tolerance: max({RELATIVE_TOLERANCE:.0%} of the replay's figure, £{ABSOLUTE_TOLERANCE_GBP / 1e6:.0f}m)",
         f"- {agreed} of {len(rows)} measure-years agree; {missing} have no dashboard figure.",
         "",
-        "The pairs differ, so a difference can come from the model or data as",
+        "If the pairs differ, the gap can come from the model or data as",
         "well as from the heads (the dashboard's `gov_balance` against the",
         "replay's declared heads). It is reported, not used as a gate.",
         "",

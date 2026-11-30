@@ -385,7 +385,7 @@ def test_a_companion_the_engine_lacks_is_left_out(monkeypatch):
     assert set(side) == {"gov.dwp.LHA.freeze"}
 
 
-def test_a_companion_the_record_sets_keeps_its_own_values():
+def test_a_companion_keeps_explicit_values_and_fills_missing_years():
     record = {
         "id": "synthetic__cgt",
         "name": "Synthetic CGT rates",
@@ -393,14 +393,14 @@ def test_a_companion_the_record_sets_keeps_its_own_values():
         "executor_route": None,
         "missing_legs": [],
         "changes": {
-            "gov.hmrc.cgt.higher_rate": {"2025": 0.2},
+            "gov.hmrc.cgt.higher_rate": {"2025": 0.2, "2026": 0.22},
             "gov.hmrc.cgt.additional_rate": {"2025": 0.21},
         },
     }
     side = h.reform_for(record).baseline_parameter_changes
     assert side == {
-        "gov.hmrc.cgt.higher_rate": {"2025": 0.2},
-        "gov.hmrc.cgt.additional_rate": {"2025": 0.21},
+        "gov.hmrc.cgt.higher_rate": {"2025": 0.2, "2026": 0.22},
+        "gov.hmrc.cgt.additional_rate": {"2025": 0.21, "2026": 0.22},
     }
 
 
