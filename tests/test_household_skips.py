@@ -449,6 +449,21 @@ def test_a_new_pre_budget_side_disables_every_rule(monkeypatch):
     assert all(after[id_] != before[id_] for id_ in before)
 
 
+def test_the_check_runs_each_combination_of_custom_baselines(monkeypatch):
+    _with_a_pre_budget_side(monkeypatch)
+    fuel = "fuel_duty_rise_deferral"
+    isa = reforms.CASH_ISA_LIMIT_ID
+    second = "new_measure"
+    assert list(
+        household_skip_check.selections([fuel, isa, second]).values()
+    ) == [
+        [fuel, isa, second],
+        [fuel, second],
+        [fuel, isa],
+        [fuel],
+    ]
+
+
 def test_a_change_to_how_a_run_takes_its_sides_disables_every_rule(
     monkeypatch,
 ):
@@ -958,16 +973,18 @@ def test_a_digest_for_a_measure_the_registry_lacks_is_off(monkeypatch):
 
 @pytest.mark.parametrize(
     "content",
-    ["not json", "[]", '"a string"'],
-    ids=["not JSON", "a list", "a string"],
+    ["not json", "[]", '"a string"', '{"fuel_duty_rise_deferral": null}'],
+    ids=["not JSON", "a list", "a string", "a malformed digest"],
 )
 def test_an_unreadable_record_leaves_every_rule_off(
-    content, tmp_path, monkeypatch
+    content, tmp_path, monkeypatch, verify, capsys
 ):
     _record_at(tmp_path / "pins.json", monkeypatch).write_text(content)
     clear_definition_cache()
     assert checked_definitions() == {}
     assert not any(rule_is_current(id_) for id_ in REGISTERED_RULES)
+    assert verify.status() == 1
+    assert "never checked" in capsys.readouterr().out
 
 
 def test_a_missing_record_leaves_every_rule_off(monkeypatch):
@@ -1681,6 +1698,36 @@ def test_a_crash_in_another_year_leaves_no_wrong_rule_on(
     assert f"{crashed}: RuntimeError('the worker failed')" in output
 
 
+@pytest.mark.usefixtures("state_pension_ages")
+def test_an_error_later_in_the_same_year_leaves_no_wrong_rule_on(
+    verify, record, monkeypatch, capsys
+):
+    wrong, named = "machine_games_duty_rise", "fuel_duty_rise_deferral"
+    year = POLICY_YEARS[-1]
+    record.write_text(json.dumps({wrong: current_definitions()[wrong]}))
+    clear_definition_cache()
+    _engine_that_moves(
+        monkeypatch, wrong, lambda answers, y: answers.age == 45 and y == year
+    )
+    run = household_skip_check.net_incomes
+    sides = household_impact.measure_sides(household_impact.measure_ids())
+    later = sides.singles["property_income_rates_up"]
+
+    def fail_after_the_disproof(households_, y, side):
+        if y == year and side == later:
+            raise RuntimeError("a later measure failed")
+        return run(households_, y, side)
+
+    monkeypatch.setattr(
+        household_skip_check, "net_incomes", fail_after_the_disproof
+    )
+    assert _recheck(verify, named) == 1
+    assert json.loads(record.read_text()) == {}
+    output = capsys.readouterr().out
+    assert f"{wrong}: the rule is wrong" in output
+    assert f"{year}: RuntimeError('a later measure failed')" in output
+
+
 class _BrokenWhenShrinking(_InThisProcess):
     """A pool that has broken by the time the recheck asks it to shrink."""
 
@@ -2190,10 +2237,8 @@ def test_skips_give_the_same_answer_as_running_every_measure(year):
 @pytest.mark.slow
 @pytest.mark.parametrize("year", POLICY_YEARS)
 def test_the_rules_hold_when_a_pre_budget_side_is_left_out(year):
-    """A reader who leaves the cash ISA limit out: every other measure's own
-    run then has current law for its before side. Selections differ only in
-    that (``household_skip_check.selections``); with no pre-Budget side in the
-    registry, there is no other selection to run."""
+    """A reader who leaves out measures with their own pre-Budget sides.
+    The cash ISA limit is the only one in today's registry."""
     current = _current_rules()
     for name, ids in household_skip_check.selections().items():
         if name == "every_measure":
@@ -2202,9 +2247,7 @@ def test_the_rules_hold_when_a_pre_budget_side_is_left_out(year):
             _batch(year), year, name, ids
         )
         _assert_holds(check, current)
-        _assert_real_effects(
-            check, current - {reforms.CASH_ISA_LIMIT_ID}, REAL_EFFECTS
-        )
+        _assert_real_effects(check, current.intersection(ids), REAL_EFFECTS)
 
 
 @pytest.mark.slow

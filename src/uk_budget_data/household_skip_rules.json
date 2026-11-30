@@ -1,12 +1,12 @@
 {
-  "bus_fare_cap_2027": "5300f13de181f6e6c854cc9cc4d88df56854b3dd0be8fb426ad37e234d72f0f9",
-  "carers_allowance_earnings_taper": "5dad61bad1192a7ac9bb86a6f6ab492b6c462fa6718c95f52380b177998565cb",
-  "cash_isa_limit_kept": "ddf0c4f87205c2b74c5d07d15eccea6607fdf5d0d3610f8af027726428d9ac34",
-  "domestic_electricity_zero_vat": "13f4de1c84b3b382c1c339536695a0eadb6a224b64d8725ea7d7a45fb04129ff",
-  "fuel_duty_rise_deferral": "ff8fc94435bae09e361a7bbb0f72bacfdd78b79c81acb33197870f8246e5fa46",
-  "machine_games_duty_rise": "f9852626d6296dbc9ed7b4347204306effd80e799966ee22ecae00e2f3e281c1",
-  "property_income_rates_up": "cc663cfd025d38848abb33aa7c45be6362944956c463d92372393321a3365751",
-  "savings_income_rates_up": "acf253915581110b0c5a325e48fe93b8bacd75427881abfcde3697623529476d",
-  "state_pension_income_tax_protection": "9570496869a9dcf73dcd5db0ba80ea128314a363136446c845d0468b37d0d363",
-  "trading_allowance_raise": "a90c86f2cd17815943583f31d8c29b8b35efeebd19c5ab3d175be3e04d33c13b"
+  "bus_fare_cap_2027": "d326c1208daa42550bbfea6fe3aeef892b6fdc35e94930ee6e4450895fd6f1b6",
+  "carers_allowance_earnings_taper": "346b6cf75d05f4bb3e9716319dc0303840ba204e8fb86183453dcc6211c8a411",
+  "cash_isa_limit_kept": "cfe502d5ade8c2c5de050ba14ca89b38fe4c38badc4552012e9c6524614dee23",
+  "domestic_electricity_zero_vat": "342b72bd3305d88976026e5d7f4f002b25b955e48a85b3e0140428f69c959018",
+  "fuel_duty_rise_deferral": "cd17cb7ed5d6f7ef1c61fb2e49071942afa050a2b40dd1af054fa198289bad3e",
+  "machine_games_duty_rise": "5953d7c497e23e8db0987dc115cc9734e76b2db135bfddb22666cc49b0c0141a",
+  "property_income_rates_up": "7ecdc8063dec744d4d26c2e197fe1622bbdd1677bc4e355fa2e785cbdc37f3d0",
+  "savings_income_rates_up": "3e97f43084ed4a6e778c8feb23d470f38d43f09c3cf91bfe9dc24c096ac861c1",
+  "state_pension_income_tax_protection": "7fd649e1f0b047d52b3b08752774e28173c6bb995d9b52b21261b82c5643d717",
+  "trading_allowance_raise": "0edd1a85b6a6c1169938c0d08c455736219e67b6f27c9565030475766a762d5e"
 }

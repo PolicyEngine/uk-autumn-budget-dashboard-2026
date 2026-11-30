@@ -18,8 +18,8 @@ inputs where those differ.
 
 A rule has to hold whichever measures a reader selects, and the selection
 changes a measure's own run: the run holds every other selected measure at
-its pre-Budget side. So each measure with a pre-Budget side of its own (the
-planned cash ISA limit) gives ``selections`` a second selection without it.
+its pre-Budget side. So ``selections`` checks every combination of measures
+with their own pre-Budget sides. Today only the planned cash ISA limit has one.
 A measure the registry no longer has is run alone (``own_sides``).
 
 Used by ``scripts/verify_household_skips.py`` (the recheck) and the tests.
@@ -28,6 +28,7 @@ Used by ``scripts/verify_household_skips.py`` (the recheck) and the tests.
 import json
 import random
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 from typing import Optional
 
 import numpy as np
@@ -393,18 +394,22 @@ def withdrawn_measures() -> dict[str, Reform]:
 
 
 def selections(ids: Optional[list[str]] = None) -> dict[str, list[str]]:
-    """The selections whose before sides differ: every measure; and if any
-    has a pre-Budget side of its own, every measure without those."""
+    """The full selection and each nonempty selection with custom baselines
+    omitted, one at a time and in combination."""
     ids = measure_ids() if ids is None else ids
-    without = [
-        id_
-        for id_ in ids
-        if get_reform(id_).baseline_scenario_for(DataConfig()) is None
-    ]
-    return {
-        "every_measure": ids,
-        **({"pre_budget_law_as_it_stands": without} if without != ids else {}),
-    }
+    custom = [id_ for id_ in ids if get_reform(id_).has_custom_baseline()]
+    selections = {"every_measure": ids}
+    for count in range(1, len(custom) + 1):
+        for omitted in combinations(custom, count):
+            included = [id_ for id_ in ids if id_ not in omitted]
+            if included:
+                name = (
+                    "pre_budget_law_as_it_stands"
+                    if count == len(custom)
+                    else f"without_{'+'.join(omitted)}"
+                )
+                selections[name] = included
+    return selections
 
 
 # The selection the check runs a withdrawn measure in.
@@ -518,9 +523,10 @@ def check_withdrawn(
     return check
 
 
-def check_year(households: list, year: int) -> YearCheck:
-    """Every registered rule in one year, in every selection."""
-    check = YearCheck(year, households)
+def check_year(households: list, year: int, *, check=None) -> YearCheck:
+    """Every registered rule in one year, in every selection. If a caller
+    supplies a check, it can inspect completed comparisons after an error."""
+    check = check or YearCheck(year, households)
     for name, ids in selections().items():
         check_selection(households, year, name, ids, check=check)
     return check

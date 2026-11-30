@@ -17,13 +17,12 @@ policy year, in every selection whose before side differs. A rule that holds
 everywhere gets the digest the code had when the command started in
 ``src/uk_budget_data/household_skip_rules.json``: commit that file. An edit
 while it runs leaves that rule off. Each year's check runs every rule, whichever
-the command named. A rule that fails, named or not, loses any digest it had as
-soon as a year shows it, so it is off whatever its definition and whatever
-happens to the other years, and the command prints the smallest household
-showing it and exits 1: correct the rule, or leave the measure running in full.
-Finding the smallest takes more runs, so it comes after that, in workers of its
-own: if it fails, the command prints the household as found. A year that can't
-finish records nothing for any rule, and the command names it and exits 1.
+the command named. A rule that fails, named or not, loses any digest it had
+when the worker reports the disproof, even if a later run in that year raised
+an exception. The command then tries to reduce the counterexample by restoring
+form defaults. If that fails, it prints the household as found. A disproof or
+an unfinished year makes the command exit 1. If any year is unfinished, the
+command names it and records no new checks.
 """
 
 import argparse
@@ -69,8 +68,13 @@ def _check_one_year(args):
     households = list(check.NAMED_HOUSEHOLDS.values()) + (
         check.generated_households(count, seed + year)
     )
-    result = check.check_year(households, year)
-    # Nothing more runs here, so nothing can lose what this year has shown
+    result = check.YearCheck(year, households)
+    error = None
+    try:
+        check.check_year(households, year, check=result)
+    except Exception as exc:
+        error = repr(exc)
+    # Keep the disproofs from completed runs, including in an unfinished year.
     broken = [
         (effect, households[effect.household])
         for effect in {
@@ -82,7 +86,7 @@ def _check_one_year(args):
     for effect in result.effects:
         covered.setdefault(effect.measure, [0, 0])
         covered[effect.measure][effect.rule_says_unaffected] += 1
-    return year, covered, broken
+    return year, covered, broken, error
 
 
 def _shrink(args):
@@ -202,10 +206,12 @@ def recheck(measures, households, seed, processes) -> int:
         }
         for finished in as_completed(years):
             try:
-                year, year_covered, broken = finished.result()
+                year, year_covered, broken, error = finished.result()
             except Exception as error:
-                unfinished[years[finished]] = error
+                unfinished[years[finished]] = repr(error)
                 continue
+            if error is not None:
+                unfinished[year] = error
             for id_ in wanted:
                 ran, skipped = year_covered.get(id_, (0, 0))
                 covered[id_][0] += ran
@@ -214,11 +220,13 @@ def recheck(measures, households, seed, processes) -> int:
                 failures.setdefault(effect.measure, []).append(
                     (effect, answers)
                 )
-            if failures:
+            if broken:
                 # A rule on before this check has the digest still, and the
                 # digest doesn't cover the engine: a wrong rule must not stay
                 # on, whatever happens to the years still running.
-                definitions.forget_checked(failures)
+                definitions.forget_checked(
+                    effect.measure for effect, _ in broken
+                )
     print(f"Took {time.perf_counter() - started:.0f} s.")
     for id_ in wanted:
         print(
@@ -258,7 +266,7 @@ def recheck(measures, households, seed, processes) -> int:
         # A rule passes on every year or not at all.
         print("\nThese years didn't finish, so no rule is recorded:")
         for year, error in sorted(unfinished.items()):
-            print(f"  {year}: {error!r}")
+            print(f"  {year}: {error}")
         return 1
     clean = [
         id_

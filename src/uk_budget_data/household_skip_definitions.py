@@ -57,6 +57,7 @@ import hashlib
 import importlib
 import json
 import logging
+import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from importlib.resources import files
@@ -113,6 +114,12 @@ def _read_checked() -> dict:
         )
         if not isinstance(checked, dict):
             raise ValueError(f"{CHECKED_FILE} is not an object")
+        if any(
+            not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            for digest in checked.values()
+        ):
+            raise ValueError(f"{CHECKED_FILE} contains an invalid digest")
     except (OSError, ValueError) as error:
         logger.warning("Household skip rules are all off: %s", error)
         return {}
