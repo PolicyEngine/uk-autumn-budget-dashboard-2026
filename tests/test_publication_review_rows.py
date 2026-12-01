@@ -1041,6 +1041,25 @@ def test_a_receipt_with_fields_its_digest_does_not_cover_refuses(base):
     ]
 
 
+def test_a_renamed_null_receipt_member_is_refused(base):
+    def rename(document):
+        dashboard = document["dashboard"]
+        digest = receipt_module.artifact_sha256(document)
+        assert dashboard.pop("config_baseline") is None
+        dashboard["con ig_baseline"] = None
+        assert receipt_module.artifact_sha256(document) == digest
+
+    with repository(base) as (root, manifest):
+        where = edit_receipt(root, manifest, "alpha", edit_document(rename))
+        before = review_bytes(root)
+        with pytest.raises(rr.ReviewRowsError) as refused:
+            run(root)
+        assert review_bytes(root) == before
+    assert refused.value.problems == [
+        f"{where}: holds fields its artifact digest does not cover"
+    ]
+
+
 @pytest.mark.parametrize(
     "field, value",
     [
