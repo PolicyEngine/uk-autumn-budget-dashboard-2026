@@ -39,6 +39,13 @@ options:
   # so Cloud Build leaves them for bash.
   dynamicSubstitutions: true
 
+# Each step on Google's Cloud SDK image runs one fixed build of it, named
+# by digest: cloud-sdk:slim as published on 3 November 2026 (Google Cloud
+# SDK 591.0.0, with Python 3.13.5 at /usr/bin/python3, which the scripts
+# below call). The tag's build with SDK 594.0.1 has no python3 on the
+# PATH: the first deploy of scottish-budget-api-2027 on 2 December 2026
+# stopped there with "python3: command not found".
+# tests/test_cloudbuild_images.py checks every such step.
 steps:
   # One deploy at a time. Builds are listed per location, so a deploy must
   # run in _REGION: a build submitted anywhere else (including the default
@@ -47,7 +54,7 @@ steps:
   # listed as ongoing from the moment it is queued), so the later one stops
   # before deploying anything.
   - id: exclusive
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -68,7 +75,7 @@ steps:
   # The uploaded source must be byte for byte the public commit named, so
   # the commit /api/version reports is the code that was built.
   - id: verify-source
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -133,7 +140,7 @@ steps:
         echo "Image $$(cat /workspace/image_ref)"
 
   - id: deploy-candidate
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -264,7 +271,7 @@ steps:
 
   # Smoke-test the candidate with main's checker, on plain Python.
   - id: smoke
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -279,7 +286,7 @@ steps:
   # Promote only if traffic is still what it was when this build began, so
   # the allocation recorded for rollback is the one actually replaced.
   - id: promote
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
