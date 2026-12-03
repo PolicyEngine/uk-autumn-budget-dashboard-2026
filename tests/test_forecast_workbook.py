@@ -1,4 +1,4 @@
-"""Verify stored annual rates and September CPI gaps against OBR tables."""
+"""Check six stored annual series and five September CPI gaps against OBR."""
 
 from pathlib import Path
 
@@ -88,6 +88,14 @@ def test_stored_economy_forecast_matches_workbook_to_four_decimals(
     assert len(expected) == last_year - 2026 + 1
     stored = forecast_record()["parameter_changes"][OBR + series]["values"]
     assert stored == expected
+
+
+def test_economy_mortgage_interest_rates_end_with_2029(economy_workbook):
+    table = economy_workbook["1.7"]
+    assert table["B124"].value == 2030
+    assert table["B125"].value == 2031
+    assert table["H124"].value is None
+    assert table["H125"].value is None
 
 
 def test_duplicate_calendar_year_rows_in_selected_range_are_rejected():
