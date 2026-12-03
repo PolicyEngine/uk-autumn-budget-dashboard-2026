@@ -30,6 +30,11 @@ export const TABLE_6_1_URL = `${BUDGET_URL}#table-61-budget-2026-policy-decision
 
 const budget = (paragraphs) => ({ label: `Budget 2026, ${paragraphs}`, href: BUDGET_URL });
 
+const policyCostings = (pages) => ({
+  label: `HM Treasury, Budget 2026 policy costings, ${pages}`,
+  href: SOURCES.obr_budget_2026_costings.url,
+});
+
 const obr = (part) => ({
   label: `OBR, Economic and fiscal outlook – October 2026, ${part}`,
   href: "https://obr.uk/download/economic-and-fiscal-outlook-october-2026/",
@@ -89,7 +94,7 @@ export const UNMODELLED_MEASURES = [
       { label: "Why we leave it out", text: "Held back: calibrated on another basis, our taxable interest is too low." },
     ],
     costings: [{ row: 62, values: [15, 125, 555, 520, 555, 590] }],
-    sources: [budget("paragraph 6.247")],
+    sources: [budget("paragraphs 2.50 and 6.247")],
   },
   {
     id: "adjusted-triple-lock",
@@ -112,7 +117,7 @@ export const UNMODELLED_MEASURES = [
       href: "https://www.policyengine.org/uk/triple-lock",
       after: '" (16 October 2026).',
     },
-    sources: [budget("paragraphs 1.29 and 5.23"), obr("paragraphs 3.49 and 3.50")],
+    sources: [budget("paragraphs 1.29 and 5.23"), obr("paragraphs 3.49 and 3.50 (including footnote 17)")],
   },
   {
     id: "bank-surcharge",
@@ -135,9 +140,9 @@ export const UNMODELLED_MEASURES = [
     reason: "outside",
     name: "Business rates relief for pubs and venues up to 35%",
     starts: "1 Apr 2027",
-    summary: "Raises business rates relief for pubs and venues in England from 15% to 35%.",
+    summary: "Raises England’s business rates relief from 15% to 35% for eligible pubs, clubs and venues.",
     points: [
-      { label: "For a household", text: "A business gain: over £3,000 a pub on average next year (Budget)." },
+      { label: "For a household", text: "The combined relief averages over £3,000 per pub in 2027-28 (Budget)." },
       { label: "Who it reaches", text: "Pubs, social clubs and most live music venues in England." },
       { label: "Why we leave it out", text: "The model spreads business rates by shareholdings, with no reliefs." },
     ],
@@ -148,16 +153,16 @@ export const UNMODELLED_MEASURES = [
     id: "online-marketplace-liability",
     order: 5,
     reason: "outside",
-    name: "Online marketplaces to collect the tax on UK sellers' sales",
+    name: "Online marketplaces to collect tax on qualifying UK sales",
     starts: "1 Oct 2027",
-    summary: "Online marketplaces collect the VAT on UK sellers' sales through them.",
+    summary: "Online marketplaces collect VAT on qualifying consumer sales by UK businesses.",
     points: [
-      { label: "For a household", text: "The VAT rate does not change; only who collects it." },
-      { label: "Who it reaches", text: "UK VAT-registered sellers, and those selling £90,000 a year or more there." },
+      { label: "For a household", text: "VAT rates stay the same when marketplaces take over collection." },
+      { label: "Who it reaches", text: "UK VAT-registered sellers and others above £90,000 in annual sales per platform." },
       { label: "Why we leave it out", text: "The model has no measure of VAT that sellers leave unpaid." },
     ],
     costings: [{ row: 46, values: [0, 165, 320, 270, 250, 265] }],
-    sources: [budget("paragraphs 2.44 and 6.154")],
+    sources: [budget("paragraphs 2.44 and 6.154"), policyCostings("page 53")],
   },
   {
     id: "your-first-home",
@@ -167,8 +172,8 @@ export const UNMODELLED_MEASURES = [
     starts: "Apr 2027",
     summary: "A £4.7 billion scheme of equity loans up to 20% for first-time buyers in England.",
     points: [
-      { label: "For a household", text: "2.5% deposit; five interest-free years; saves hundreds a month, says the Budget." },
-      { label: "Who it reaches", text: "Around 70,000 first-time buyers (government estimate)." },
+      { label: "For a household", text: "Deposits from 2.5% and five interest-free years could save hundreds a month." },
+      { label: "Who it reaches", text: "Around 70,000 first-time buyers of new-build homes (government estimate)." },
       { label: "Why we leave it out", text: "The scheme lends rather than pays, so household incomes do not change." },
     ],
     costings: [
@@ -178,7 +183,7 @@ export const UNMODELLED_MEASURES = [
         note: "Row 37 is the scheme's net income from developer fees; the loans themselves are financial transactions, in Table 6.2.",
       },
     ],
-    sources: [budget("paragraphs 5.5 and 6.113")],
+    sources: [budget("paragraphs 5.5 to 5.7 and 6.113"), policyCostings("page 38")],
   },
   {
     id: "machine-games-duty",
@@ -186,7 +191,7 @@ export const UNMODELLED_MEASURES = [
     reason: "data",
     name: "Machine Games Duty up from 20% to 25%",
     starts: "1 Apr 2027",
-    summary: "Machines with stakes over £1 or prizes over £100 pay 25% duty, up from 20%.",
+    summary: "Duty rises from 20% to 25% when maximum stakes exceed £1 or prizes exceed £100.",
     points: [
       { label: "For a household", text: "Businesses pay; any household effect comes via stakes, prizes, owners or staff." },
       { label: "Who it reaches", text: "Adult gaming centres and other venues with these machines." },
@@ -196,13 +201,12 @@ export const UNMODELLED_MEASURES = [
       {
         row: 56,
         values: [0, 135, 150, 145, 145, 145],
-        note: "Row 56 also covers moving the duty to machine suppliers from 1 April 2028: £20m in 2028-29, then £15m, £15m and £10m (policy costings p.68).",
+        note: "Row 56 also covers moving duty to suppliers for supplier-owned machines under profit-sharing arrangements from 1 April 2028: £20m in 2028-29, then £15m, £15m and £10m (policy costings p.68).",
       },
     ],
     sources: [
       budget("paragraphs 2.49 and 6.225"),
-      // The move to machine suppliers' yearly figures in row 56
-      { label: "HM Treasury, Budget 2026 policy costings, Machine Games Duty (page 68)", href: SOURCES.obr_budget_2026_costings.url },
+      policyCostings("pages 67 and 68"),
     ],
   },
   {
@@ -220,6 +224,7 @@ export const UNMODELLED_MEASURES = [
     costings: [{ row: 11, values: [0, -5, -20, -35, -50, -70] }],
     sources: [
       budget("paragraphs 2.52 and 6.248"),
+      policyCostings("page 19"),
       {
         label: "HMRC, tax information and impact note on the cash ISA limit (17 September 2026)",
         href: "https://www.gov.uk/government/publications/reduction-in-the-cash-individual-savings-account-isa-limit",
@@ -234,8 +239,8 @@ export const UNMODELLED_MEASURES = [
     starts: "1 Apr 2027",
     summary: "Raises the hourly National Living Wage from £12.71 to £13.21; younger and apprentice rates too.",
     points: [
-      { label: "For a household", text: "£910 a year more full-time, before tax and Universal Credit (Budget)." },
-      { label: "Who it reaches", text: "Around 2.3 million workers (government estimate, provisional)." },
+      { label: "For a household", text: "Full-time National Living Wage workers gain £910 a year in gross pay." },
+      { label: "Who it reaches", text: "Around 2.3 million workers across the UK (provisional government estimate)." },
       { label: "Why we leave it out", text: "Earnings grow with the OBR's average earnings forecast, not the minimum wage." },
     ],
     costings: [],
@@ -251,11 +256,11 @@ export const UNMODELLED_MEASURES = [
     summary: "Keeps Universal Credit's surplus earnings threshold at £2,500 to March 2028, rather than £300.",
     points: [
       { label: "For a household", text: "Excess earnings up to £2,500, such as a bonus, don't carry forward." },
-      { label: "Who it reaches", text: "Claimants reclaiming within six months of earnings ending their award." },
+      { label: "Who it reaches", text: "Great Britain claimants reclaiming within six months of earnings ending their award." },
       { label: "Why we leave it out", text: "The model works out Universal Credit yearly, not month by month." },
     ],
     costings: [{ row: 8, values: [0, -140, 0, 0, 0, 0] }],
-    sources: [budget("paragraph 6.11"), obr("paragraph 3.44")],
+    sources: [budget("paragraph 6.11"), policyCostings("page 17"), obr("paragraph 3.44 and Chart B on page 121")],
   },
   {
     id: "mileage-rates",
@@ -265,12 +270,12 @@ export const UNMODELLED_MEASURES = [
     starts: "Apr 2026 / Apr 2027",
     summary: "Makes 55p a mile permanent up to 10,000 business miles; above that, 25p becomes 35p.",
     points: [
-      { label: "For a household", text: "Less tax: £120 a year for 6,000 miles, £300 for 15,000 (Treasury)." },
-      { label: "Who it reaches", text: "Around 2 million employees and 1 million self-employed (government estimate)." },
+      { label: "For a household", text: "Basic-rate examples give £120 at 6,000 miles, up to £300 at 15,000." },
+      { label: "Who it reaches", text: "About 2 million employees and 1 million self-employed using their own vehicles." },
       { label: "Why we leave it out", text: "The model has no business mileage." },
     ],
     costings: [{ row: 5, values: [-30, -200, -220, -225, -235, -245] }],
-    sources: [budget("paragraphs 3.14 and 6.213")],
+    sources: [budget("paragraphs 3.14 and 6.213"), policyCostings("page 14")],
   },
   {
     id: "company-car-tax",
@@ -280,12 +285,12 @@ export const UNMODELLED_MEASURES = [
     starts: "6 Apr 2030",
     summary: "Sets every 2030-31 company car tax band 1 point above 2029-30's, up to 40%.",
     points: [
-      { label: "For a household", text: "More income tax on the same company car." },
-      { label: "Who it reaches", text: "Employees with a company car." },
+      { label: "For a household", text: "Employees can pay more income tax on the same car." },
+      { label: "Who it reaches", text: "Employees with taxable company car benefits." },
       { label: "Why we leave it out", text: "The model has no company cars." },
     ],
     costings: [{ row: 86, values: [0, 0, 0, 0, 310, 345] }],
-    sources: [budget("paragraph 6.207")],
+    sources: [budget("paragraph 6.207"), policyCostings("page 95")],
   },
   {
     id: "business-asset-disposal-relief",
@@ -295,13 +300,14 @@ export const UNMODELLED_MEASURES = [
     starts: "6 Apr 2027",
     summary: "Halves the lifetime limit on gains paying 18% tax, from £1 million to £500,000.",
     points: [
-      { label: "For a household", text: "Gains above £500,000 pay tax at up to 24% rather than 18%." },
+      { label: "For a household", text: "Gains losing relief can face the 24% rate of Capital Gains Tax." },
       { label: "Who it reaches", text: "Sellers of qualifying businesses; three-quarters keep relief on their whole gain." },
       { label: "Why we leave it out", text: "No record of past relief; we calibrate gains to 2024-25's high disposals." },
     ],
     costings: [{ row: 60, values: [5, 60, 180, 255, 280, 305] }],
     sources: [
       budget("paragraphs 2.53 and 6.261"),
+      policyCostings("page 73"),
       { label: "HMRC, Capital Gains Tax rates", href: "https://www.gov.uk/capital-gains-tax/rates" },
     ],
   },
@@ -311,17 +317,17 @@ export const UNMODELLED_MEASURES = [
     reason: "data",
     name: "First Time Buyer ISA, and a lower Lifetime ISA charge",
     starts: "Oct 2026 / Apr 2029",
-    summary: "A 25%-bonus ISA replaces the Lifetime ISA, whose charge over £450,000 falls to 20%.",
+    summary: "A 25%-bonus ISA replaces Lifetime ISAs for new savers alongside targeted withdrawal-charge relief.",
     points: [
-      { label: "For a household", text: "The bonus arrives at purchase, adding to the deposit, not income." },
-      { label: "Who it reaches", text: "People saving for a first home, including Lifetime ISA holders." },
+      { label: "For a household", text: "Lifetime ISA withdrawals for qualifying first homes over £450,000 incur 20%." },
+      { label: "Who it reaches", text: "First-home savers get the bonus at purchase. Existing Lifetime ISAs stay open." },
       { label: "Why we leave it out", text: "The model has no ISA payments, bonuses or home purchases." },
     ],
     costings: [
       { row: 38, values: [0, 0, 0, 110, 110, 235], note: "Row 38 is the First Time Buyer ISA." },
       { row: 39, values: [-15, -20, -20, -25, -25, -25], note: "Row 39 is the lower Lifetime ISA withdrawal charge." },
     ],
-    sources: [budget("paragraphs 5.8, 5.9, 6.239 and 6.240")],
+    sources: [budget("paragraphs 5.8, 5.9, 6.239 and 6.240"), policyCostings("pages 39 and 40")],
   },
   {
     id: "parental-allowance",
@@ -329,20 +335,16 @@ export const UNMODELLED_MEASURES = [
     reason: "data",
     name: "Parental pay for self-employed fathers, partners and adopters",
     starts: "Apr 2029",
-    summary: "Extends parental pay to self-employed fathers, partners, adopters and some irregular workers in Great Britain.",
+    summary: "Extends parental pay in Great Britain to eligible parents without statutory paternity or adoption pay.",
     points: [
-      { label: "For a household", text: "Two weeks, up to £194 each; adopters up to 39 weeks." },
+      { label: "For a household", text: "Two weeks (current cap £194/week). Adopters can get up to 39 weeks." },
       { label: "Who it reaches", text: "Over 150,000 parents a year (government estimate)." },
       { label: "Why we leave it out", text: "Rules not final; paternity pay and Maternity Allowance come from the survey." },
     ],
     costings: [{ row: 6, values: [0, 0, 0, -70, -70, -70] }],
     sources: [
       budget("paragraphs 3.20 and 6.12"),
-      // Adopters' up to 39 weeks: the policy costings' Parental Pay measure
-      {
-        label: "HM Treasury, Budget 2026 policy costings, Parental Pay (page 15)",
-        href: SOURCES.obr_budget_2026_costings.url,
-      },
+      policyCostings("page 15"),
       {
         label: "HM Treasury, release on parental pay and other measures (26 October 2026)",
         href: "https://www.gov.uk/government/news/everyday-fixes-to-make-life-easier-for-millions-of-britons",
@@ -354,9 +356,9 @@ export const UNMODELLED_MEASURES = [
     order: 16,
     reason: "data",
     name: "Gas standing charges to end",
-    // Budget paragraph 4.3: "aiming for delivery by the end of 2027 or as soon
+    // Budget paragraph 3.9: "aiming for delivery by the end of 2027 or as soon
     // as possible after then" (the start badge holds 20 characters)
-    starts: "End of 2027 or later",
+    starts: "End of 2027 target",
     summary: "The government asks Ofgem to abolish gas standing charges, £108 a year on average.",
     points: [
       { label: "For a household", text: "60% of account holders save about £45 a year on average." },
