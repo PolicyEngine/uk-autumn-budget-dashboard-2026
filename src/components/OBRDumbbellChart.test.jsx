@@ -109,9 +109,15 @@ describe("OBRDumbbellChart", () => {
   });
 
   it("gives a row two decimals where its £bn figures round equal to £0.1bn but its dots are apart", () => {
-    const { container } = chart({ rows: [{ id: "loans", name: "Student loan threshold", pe: -2.53, obr: -2.55, obrStatic: -2.55, obrBehavioural: -2.55 }] });
-    expect(labels(container, "loans").sort()).toEqual(["−£2.53bn", "−£2.55bn"]);
+    const { container } = chart({ rows: [{ id: "loans", name: "Student loan threshold", pe: -2.51, obr: -2.53, obrStatic: -2.53, obrBehavioural: -2.53 }] });
+    expect(labels(container, "loans").sort()).toEqual(["−£2.51bn", "−£2.53bn"]);
     expect(rowEl(container, "loans").querySelector(".obr-dumbbell-difference").textContent).toBe("+£20m");
+  });
+
+  it("uses one decimal when a negative halfway amount separates the labels", () => {
+    const { container } = chart({ rows: [{ id: "loans", name: "Student loan threshold", pe: -2.53, obr: -2.55, obrStatic: -2.55, obrBehavioural: -2.55 }] });
+    expect(labels(container, "loans").sort()).toEqual(["−£2.5bn", "−£2.6bn"]);
+    expect(rowEl(container, "loans").querySelector(".obr-dumbbell-difference").textContent).toBe("+£100m");
   });
 
   it("shows figures under £1bn in £m, to the nearest £5m, so a small cost never reads as nothing", () => {
@@ -122,7 +128,8 @@ describe("OBRDumbbellChart", () => {
 
   it("keeps 'same' where the figures are equal at two decimals too", () => {
     expect(rowDecimals(-2.531, -2.529)).toBe(1);
-    expect(rowDecimals(-2.53, -2.55)).toBe(2);
+    expect(rowDecimals(-2.51, -2.53)).toBe(2);
+    expect(rowDecimals(-2.53, -2.55)).toBe(1);
     // Under £1bn the £m labels already tell them apart
     expect(rowDecimals(-0.53, -0.55)).toBe(1);
     expect(rowDecimals(-0.5, -0.4)).toBe(1);
