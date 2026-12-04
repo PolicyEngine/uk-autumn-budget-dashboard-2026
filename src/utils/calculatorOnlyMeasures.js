@@ -17,10 +17,12 @@
  * stay here: the cash ISA figure rests on where savers would have put the
  * excess, and the duty's on machines the Budget leaves at 20%. To publish
  * one, take it out of this list and add it to the package
- * (AUTUMN_BUDGET_2026_COMBINED_COMPONENTS in reforms.py). This is the one
- * place the page names them outside the measure catalogue.
+ * (AUTUMN_BUDGET_2026_COMBINED_COMPONENTS in reforms.py). Keep the exported
+ * ids so the cards can still find the measures in the publication.
  */
 export const SAVINGS_INCOME_RATES_ID = "savings_income_rates_up";
+export const CASH_ISA_LIMIT_ID = "cash_isa_limit_kept";
+export const MACHINE_GAMES_DUTY_ID = "machine_games_duty_rise";
 
 export const CALCULATOR_ONLY_MEASURES = {
   [SAVINGS_INCOME_RATES_ID]: {
@@ -29,13 +31,13 @@ export const CALCULATOR_ONLY_MEASURES = {
     // As the result card names it after the count ("with 7 policies and …")
     phrase: "the savings income tax rise",
   },
-  cash_isa_limit_kept: {
-    id: "cash_isa_limit_kept",
+  [CASH_ISA_LIMIT_ID]: {
+    id: CASH_ISA_LIMIT_ID,
     name: "Cash ISA limit kept at £20,000",
     phrase: "the cash ISA limit kept at £20,000",
   },
-  machine_games_duty_rise: {
-    id: "machine_games_duty_rise",
+  [MACHINE_GAMES_DUTY_ID]: {
+    id: MACHINE_GAMES_DUTY_ID,
     name: "Machine Games Duty up to 25% on higher-stake machines",
     phrase: "the rise in Machine Games Duty",
   },

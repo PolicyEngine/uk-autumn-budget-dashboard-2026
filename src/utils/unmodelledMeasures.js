@@ -1,10 +1,10 @@
 /**
- * The Autumn Budget 2026 measures this dashboard does not model, shown
- * collapsed at the foot of the Policies tab
- * (components/policies/UnmodelledMeasures.jsx). They are the coverage
- * ledger's `ledger` calls (G1 in docs/budget-day-runbook.md): a measure the
- * dashboard comes to model leaves this list, and one moved to the ledger
- * joins it, so a change at G1 is an edit here only.
+ * Cards for Autumn Budget 2026 measures outside the dashboard's national
+ * results, from the coverage ledger (G1 in docs/budget-day-runbook.md).
+ * On Policies, calculator-only measures have their own section and the
+ * other cards sit in the collapsed section at the foot of the tab.
+ * A linked card leaves those sections when its reform appears in the
+ * verified publication (utils/measureClass.js).
  *
  * Every figure is the government's own: the Budget document (HC 726, 28
  * October 2026), its Table 6.1 costings, the OBR's Economic and fiscal
@@ -15,6 +15,7 @@
  */
 
 import { SOURCES } from "./sources";
+import { CASH_ISA_LIMIT_ID, MACHINE_GAMES_DUTY_ID, SAVINGS_INCOME_RATES_ID } from "./calculatorOnlyMeasures";
 
 const BUDGET_URL = "https://www.gov.uk/government/publications/budget-2026-document/budget-2026-html";
 
@@ -29,6 +30,15 @@ export const COSTING_YEARS = ["2026-27", "2027-28", "2028-29", "2029-30", "2030-
 export const TABLE_6_1_URL = `${BUDGET_URL}#table-61-budget-2026-policy-decisions--million12`;
 
 const budget = (paragraphs) => ({ label: `Budget 2026, ${paragraphs}`, href: BUDGET_URL });
+
+/**
+ * The OBR's detailed forecast tables (policy), Table 1.1: its breakdown of
+ * each measure's costing, which it certifies, by tax.
+ */
+export const OBR_POLICY_TABLE = {
+  label: "OBR, Economic and fiscal outlook – October 2026, detailed forecast tables, Table 1.1",
+  href: "https://obr.uk/docs/sodugn2q20l901oy19v1cz5e/efo-october-2026-detailed-forecast-tables-policy.xlsx",
+};
 
 const obr = (part) => ({
   label: `OBR, Economic and fiscal outlook – October 2026, ${part}`,
@@ -52,6 +62,11 @@ const obr = (part) => ({
  * 2031-32; positive is a gain to the Exchequer, negative a cost), each with
  * an optional `note` shown under the table. A measure with no row has
  * `noCosting` instead, saying what the documents give in its place.
+ * `certified`, where given, is the OBR's breakdown of the costing by tax
+ * (OBR_POLICY_TABLE, its `measure` number): the card shows it first, as the
+ * government's costing, which the OBR certified, with Table 6.1 as context.
+ * `measureId` links a card to the modelled reform so its section follows
+ * the calculator registry and the publication.
  * `seeAlso` links PolicyEngine's own published work that models the
  * measure, after the reason this dashboard does not.
  */
@@ -78,6 +93,7 @@ export const UNMODELLED_POINT_LABELS = ["For a household", "Who it reaches", "Wh
 export const UNMODELLED_MEASURES = [
   {
     id: "savings-income-tax",
+    measureId: SAVINGS_INCOME_RATES_ID,
     order: 1,
     reason: "coming-soon",
     name: "Tax on savings interest up 2 points",
@@ -89,6 +105,15 @@ export const UNMODELLED_MEASURES = [
       { label: "Why we leave it out", text: "Held back: calibrated on another basis, our taxable interest is too low." },
     ],
     costings: [{ row: 62, values: [15, 125, 555, 520, 555, 590] }],
+    // The government's costing as the OBR certifies it, by tax (OBR_POLICY_TABLE,
+    // measure 62, £ million; its total is Table 6.1's row 62 to the nearest £5m)
+    certified: {
+      measure: 62,
+      heads: [
+        { head: "Income tax", values: [0, 63, 483, 443, 475, 510] },
+        { head: "Onshore corporation tax", values: [13, 63, 74, 78, 80, 81] },
+      ],
+    },
     sources: [budget("paragraph 6.247")],
   },
   {
@@ -182,15 +207,16 @@ export const UNMODELLED_MEASURES = [
   },
   {
     id: "machine-games-duty",
+    measureId: MACHINE_GAMES_DUTY_ID,
     order: 7,
     reason: "data",
     name: "Machine Games Duty up from 20% to 25%",
     starts: "1 Apr 2027",
-    summary: "Machines with stakes over £1 or prizes over £100 pay 25% duty, up from 20%.",
+    summary: "Standard-rate machines with stakes over £1 or prizes over £100 move from 20% to 25%.",
     points: [
-      { label: "For a household", text: "Businesses pay; any household effect comes via stakes, prizes, owners or staff." },
+      { label: "For a household", text: "The calculator estimates only the rate rise using losses on higher-stake machines." },
       { label: "Who it reaches", text: "Adult gaming centres and other venues with these machines." },
-      { label: "Why we leave it out", text: "Household calculator only: our data hold no gambling or machine types." },
+      { label: "Why we leave it out", text: "Our survey data lack gambling losses and the split by machine type." },
     ],
     costings: [
       {
@@ -207,6 +233,7 @@ export const UNMODELLED_MEASURES = [
   },
   {
     id: "cash-isa-limit",
+    measureId: CASH_ISA_LIMIT_ID,
     order: 8,
     reason: "data",
     name: "Cash ISA limit kept at £20,000",
@@ -215,9 +242,16 @@ export const UNMODELLED_MEASURES = [
     points: [
       { label: "For a household", text: "Interest stays tax-free on up to £20,000 a year of new savings." },
       { label: "Who it reaches", text: "Under-65 cash ISA savers; 22% paid in over £12,000 in 2022-23." },
-      { label: "Why we leave it out", text: "Household calculator only, not the national results: our data lack ISA payments." },
+      { label: "Why we leave it out", text: "Our survey data lack payments into cash ISAs." },
     ],
     costings: [{ row: 11, values: [0, -5, -20, -35, -50, -70] }],
+    // The government's costing as the OBR certifies it (OBR_POLICY_TABLE,
+    // measure 11, £ million to the nearest £1m; its total is Table 6.1's
+    // row 11 to the nearest £5m)
+    certified: {
+      measure: 11,
+      heads: [{ head: "Income tax", values: [0, -4, -20, -35, -52, -72] }],
+    },
     sources: [
       budget("paragraphs 2.52 and 6.248"),
       {
