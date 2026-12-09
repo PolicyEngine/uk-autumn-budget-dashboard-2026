@@ -73,7 +73,6 @@ from policyengine.disclosure.schema import PUBLIC_COLUMNS  # noqa: E402
 
 PUBLIC = "public/"
 DATA_ROOT = "public/data/"
-ARTIFACTS = DATA_ROOT + "artifacts/"
 REVIEW_FILE = "data_inputs/public_data_review.csv"
 REVIEW_COLUMNS = (
     "path",
@@ -304,8 +303,8 @@ def unsigned_problems(name: str, data: bytes) -> list[str]:
     return []
 
 
-def listed_artifact_files(root: Path) -> set[str]:
-    """The files under public/data/artifacts/ that the page lists, as
+def listed_artifact_files(root: Path, data_root: str = DATA_ROOT) -> set[str]:
+    """The files under a release's artifacts/ that its page lists, as
     ``publish review-rows`` writes rows for them: each listed manifest
     entry's receipt and, for a displayed entry, each file that receipt
     binds. A staged, stale, withdrawn or superseded generation is not
@@ -315,7 +314,7 @@ def listed_artifact_files(root: Path) -> set[str]:
 
     try:
         document = json.loads(
-            (root / DATA_ROOT / m.MANIFEST_FILE).read_bytes()
+            (root / data_root / m.MANIFEST_FILE).read_bytes()
         )
     except (OSError, ValueError, UnicodeError):
         return set()
@@ -335,7 +334,7 @@ def listed_artifact_files(root: Path) -> set[str]:
             or not isinstance(entry.get("artifact"), str)
         ):
             continue
-        artifact = DATA_ROOT + entry["artifact"]
+        artifact = data_root + entry["artifact"]
         listed.add(f"{artifact}/receipt.json")
         if entry["status"] == m.NOT_COMPUTABLE:
             continue
@@ -371,6 +370,47 @@ def area_codes_reviewed(
     )
 
 
+def release_root_problems(default_root: Path) -> list[str]:
+    """Each published release root's manifest and release index.
+
+    A manifest must name the release its root serves (this Budget for
+    public/data); flat view files must be bound to it. Every registered
+    release's root is checked, and nothing else may sit in releases/. A
+    historical release's problems start with its id; this Budget's read as
+    they always have.
+    """
+    from uk_budget_data.publication.release_index import (
+        manifest_identity_problems,
+        release_index_problems,
+    )
+    from uk_budget_data.releases import RELEASES, RELEASES_DIR, data_root_for
+
+    problems = []
+    for release in RELEASES.values():
+        data_root = data_root_for(release, default_root)
+        if release.historical and not data_root.exists():
+            continue
+        found = manifest_identity_problems(data_root) + release_index_problems(
+            data_root
+        )
+        problems.extend(
+            f"{release.id}: {problem}" if release.historical else problem
+            for problem in found
+        )
+    releases_dir = default_root / RELEASES_DIR
+    if releases_dir.is_dir():
+        for child in sorted(releases_dir.iterdir()):
+            if (
+                child.name not in RELEASES
+                or not RELEASES[child.name].historical
+            ):
+                problems.append(
+                    f"public/data/{RELEASES_DIR}/{child.name}: not a "
+                    "registered historical release"
+                )
+    return problems
+
+
 def check(
     root: Path,
     today: Optional[date] = None,
@@ -386,16 +426,7 @@ def check(
 
         sign_off_required = sign_off.REQUIRED
     report = Report()
-    from uk_budget_data.publication.release_index import (
-        manifest_identity_problems,
-        release_index_problems,
-    )
-
-    # A manifest must name this Budget; flat view files must be bound to it
-    report.problems.extend(
-        manifest_identity_problems(root / "public" / "data")
-    )
-    report.problems.extend(release_index_problems(root / "public" / "data"))
+    report.problems.extend(release_root_problems(root / "public" / "data"))
     files = tracked_files(root)
     review, problems = read_review(root)
     if sign_off_required:
@@ -403,7 +434,25 @@ def check(
         for name in sorted(set(review) - set(files)):
             report.problems.append(f"{name}: reviewed, but not tracked")
     else:
-        listed = listed_artifact_files(root)
+        from uk_budget_data.releases import RELEASES
+
+        data_roots = [
+            (
+                f"{DATA_ROOT}{release.data_root}/"
+                if release.historical
+                else DATA_ROOT
+            )
+            for release in RELEASES.values()
+        ]
+        artifact_roots = tuple(
+            f"{data_root}artifacts/" for data_root in data_roots
+        )
+        listed = set().union(
+            *(
+                listed_artifact_files(root, data_root)
+                for data_root in data_roots
+            )
+        )
 
     for name in files:
         path = root / name
@@ -447,7 +496,7 @@ def check(
             entry = review.get(name)
             if not sign_off_required:
                 report.problems.extend(unsigned_problems(name, data))
-                if name.startswith(ARTIFACTS) and name not in listed:
+                if name.startswith(artifact_roots) and name not in listed:
                     report.problems.append(
                         f"{name}: no listed manifest entry names it"
                     )
