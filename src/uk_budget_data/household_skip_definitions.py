@@ -108,10 +108,12 @@ def checked_definitions() -> dict:
 
 @lru_cache(maxsize=1)
 def _read_checked() -> dict:
+    return _load_checked(files("uk_budget_data").joinpath(CHECKED_FILE))
+
+
+def _load_checked(path) -> dict:
     try:
-        checked = json.loads(
-            files("uk_budget_data").joinpath(CHECKED_FILE).read_text()
-        )
+        checked = json.loads(path.read_text())
         if not isinstance(checked, dict):
             raise ValueError(f"{CHECKED_FILE} is not an object")
         if any(
@@ -163,6 +165,11 @@ def _imports_of(module: str, path: Path) -> set:
             base = resolve_name(
                 "." * node.level + (node.module or ""), package
             )
+            # A package's __all__ can load unmentioned submodules.
+            if base.split(".")[0] == PACKAGE and any(
+                alias.name == "*" for alias in node.names
+            ):
+                raise ValueError(f"Cannot bind wildcard import from {base}")
             # "from a import b" runs a, which can bind b itself whether or
             # not there is a module a.b
             named.add(base)
@@ -364,29 +371,36 @@ def record_checked(measure_ids: Iterable[str]) -> Path:
     """Record the running code's digests as checked for ``measure_ids``,
     leaving the others' as they are. Returns the file written."""
     current = current_definitions()
-    checked = dict(checked_definitions())
-    for id_ in measure_ids:
-        checked[id_] = current[id_]
-    return _write_checked(checked)
+    return _update_checked({id_: current[id_] for id_ in measure_ids})
 
 
 def forget_checked(measure_ids: Iterable[str]) -> Path:
     """Turn these rules off whatever their digests say: a check found them
     wrong. Returns the file written."""
-    wrong = set(measure_ids)
-    return _write_checked(
-        {
-            id_: digest
-            for id_, digest in checked_definitions().items()
-            if id_ not in wrong
-        }
-    )
+    return _update_checked({id_: None for id_ in measure_ids})
 
 
-def _write_checked(checked: dict) -> Path:
+def _update_checked(changes: dict[str, str | None]) -> Path:
+    """Merge only this check's results into the latest record under lock."""
+    import fcntl
+    from tempfile import TemporaryDirectory
+
     path = Path(str(files("uk_budget_data").joinpath(CHECKED_FILE)))
-    path.write_text(json.dumps(checked, indent=2, sort_keys=True) + "\n")
-    # Only the record: this process keeps the digests it worked out, so a
-    # recheck records the definition it started on, not one edited since.
-    _read_checked.cache_clear()
+    # Lock a stable sibling so readers can see the old or new file atomically.
+    with path.with_name(path.name + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        checked = _load_checked(path)
+        for id_, digest in changes.items():
+            if digest is None:
+                checked.pop(id_, None)
+            else:
+                checked[id_] = digest
+        with TemporaryDirectory(dir=path.parent) as directory:
+            temporary = Path(directory) / path.name
+            temporary.write_text(
+                json.dumps(checked, indent=2, sort_keys=True) + "\n"
+            )
+            temporary.replace(path)
+        # Keep the definitions the process computed at startup.
+        _read_checked.cache_clear()
     return path

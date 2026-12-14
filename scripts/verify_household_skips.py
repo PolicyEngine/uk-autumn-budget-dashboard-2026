@@ -14,18 +14,20 @@ prints each measure's rule and exits 1 if a registered measure's rule is off.
 runs the rules that are off (or the ones named) against the engine, for the
 named households and generated ones (``--households``, ``--seed``), in every
 policy year, in every selection whose before side differs. A rule that holds
-everywhere gets the digest the code had when the command started in
+everywhere and whose digest matches the parent's in every worker gets
+the digest the code had when the command started in
 ``src/uk_budget_data/household_skip_rules.json``: commit that file. An edit
 while it runs leaves that rule off. Each year's check runs every rule, whichever
 the command named. A rule that fails, named or not, loses any digest it had
 when the worker reports the disproof, even if a later run in that year raised
 an exception. The command then tries to reduce the counterexample by restoring
-form defaults. If that fails, it prints the household as found. A disproof or
-an unfinished year makes the command exit 1. If any year is unfinished, the
-command names it and records no new checks.
+form defaults. If that fails, it prints the household as found. A disproof,
+digest mismatch or unfinished year makes the command exit 1. If any year is
+unfinished, the command names it and records no new checks.
 """
 
 import argparse
+import multiprocessing
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -63,8 +65,10 @@ def gen(count, seed=2026):
 
 def _check_one_year(args):
     from uk_budget_data import household_skip_check as check
+    from uk_budget_data import household_skip_definitions as definitions
 
     year, count, seed = args
+    current = definitions.current_definitions()
     households = list(check.NAMED_HOUSEHOLDS.values()) + (
         check.generated_households(count, seed + year)
     )
@@ -86,7 +90,8 @@ def _check_one_year(args):
     for effect in result.effects:
         covered.setdefault(effect.measure, [0, 0])
         covered[effect.measure][effect.rule_says_unaffected] += 1
-    return year, covered, broken, error
+    digests = {id_: current.get(id_) for id_ in covered}
+    return year, covered, broken, error, digests
 
 
 def _shrink(args):
@@ -184,9 +189,8 @@ def recheck(measures, households, seed, processes) -> int:
     if not wanted:
         print("Every registered measure's rule is current; nothing to check.")
         return 0
-    unavailable = [
-        id_ for id_ in wanted if id_ not in definitions.current_definitions()
-    ]
+    startup = definitions.current_definitions()
+    unavailable = [id_ for id_ in wanted if id_ not in startup]
     if unavailable:
         print(f"No definition to record for: {', '.join(unavailable)}")
         return 2
@@ -199,20 +203,31 @@ def recheck(measures, households, seed, processes) -> int:
     covered = {id_: [0, 0] for id_ in wanted}
     failures = {}
     unfinished = {}
-    with ProcessPoolExecutor(processes) as pool:
+    mismatched = set()
+    # Each worker must compute its own digests without inheriting the cache.
+    with ProcessPoolExecutor(
+        processes, mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
         years = {
             pool.submit(_check_one_year, (year, households, seed)): year
             for year in POLICY_YEARS
         }
         for finished in as_completed(years):
             try:
-                year, year_covered, broken, error = finished.result()
+                year, year_covered, broken, error, digests = finished.result()
             except Exception as error:
                 unfinished[years[finished]] = repr(error)
                 continue
             if error is not None:
                 unfinished[year] = error
             for id_ in wanted:
+                if digests.get(id_) != startup[id_]:
+                    mismatched.add(id_)
+                    print(
+                        f"Definition mismatch for {id_} in {year}: "
+                        f"expected {startup[id_]}, worker reported "
+                        f"{digests.get(id_) or 'no digest'}. Not recorded."
+                    )
                 ran, skipped = year_covered.get(id_, (0, 0))
                 covered[id_][0] += ran
                 covered[id_][1] += skipped
@@ -268,15 +283,12 @@ def recheck(measures, households, seed, processes) -> int:
         for year, error in sorted(unfinished.items()):
             print(f"  {year}: {error}")
         return 1
-    clean = [
-        id_
-        for id_ in wanted
-        if id_ not in failures and id_ not in never_applied
-    ]
+    blocked = {*failures, *never_applied, *mismatched}
+    clean = [id_ for id_ in wanted if id_ not in blocked]
     if clean:
         path = definitions.record_checked(clean)
         print(f"\nRecorded {', '.join(clean)} in {path}. Commit it.")
-    return 1 if failures or never_applied else 0
+    return 1 if blocked else 0
 
 
 def main() -> int:

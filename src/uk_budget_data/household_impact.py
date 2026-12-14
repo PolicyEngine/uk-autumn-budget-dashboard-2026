@@ -1935,7 +1935,9 @@ def clear_runs() -> None:
 
 
 def _run_key(job: tuple) -> str:
-    return json.dumps(job, sort_keys=True, default=str)
+    # Preserve the order of parameter paths and periods. Later writes can
+    # replace earlier values for the same dates.
+    return json.dumps(job, default=str)
 
 
 # Runs being computed now, by key: a request that needs a run another

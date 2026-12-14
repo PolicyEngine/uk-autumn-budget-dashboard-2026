@@ -462,21 +462,22 @@ class YearCheck:
 
 
 def _record(check, selection, measure, base, net):
-    check.effects += [
-        Effect(
-            selection=selection,
-            measure=measure,
-            year=check.year,
-            household=index,
-            change=after - before,
-            rule_says_unaffected=rule_says_unaffected(
-                measure, answers, check.year
-            ),
+    # Keep each comparison even if a later household's predicate raises.
+    for index, (answers, before, after) in enumerate(
+        zip(check.households, base, net)
+    ):
+        check.effects.append(
+            Effect(
+                selection=selection,
+                measure=measure,
+                year=check.year,
+                household=index,
+                change=after - before,
+                rule_says_unaffected=rule_says_unaffected(
+                    measure, answers, check.year
+                ),
+            )
         )
-        for index, (answers, before, after) in enumerate(
-            zip(check.households, base, net)
-        )
-    ]
 
 
 def check_selection(
@@ -510,7 +511,8 @@ def check_withdrawn(
     bases: dict = {}
     for measure, reform in reforms.items():
         before, after = own_sides(reform)
-        key = json.dumps(before, sort_keys=True, default=str)
+        # As in household_impact._run_key, the last overlapping write wins.
+        key = json.dumps(before, default=str)
         if key not in bases:
             bases[key] = net_incomes(households, year, before)
         _record(

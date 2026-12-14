@@ -36,6 +36,7 @@ import dataclasses
 import importlib
 import importlib.util
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -43,8 +44,9 @@ import subprocess
 import sys
 import textwrap
 import uuid
-from concurrent.futures import Future
+from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -450,17 +452,23 @@ def test_a_new_pre_budget_side_disables_every_rule(monkeypatch):
 
 
 def test_the_check_runs_each_combination_of_custom_baselines(monkeypatch):
-    _with_a_pre_budget_side(monkeypatch)
-    fuel = "fuel_duty_rise_deferral"
-    isa = reforms.CASH_ISA_LIMIT_ID
-    second = "new_measure"
+    measures = [
+        Reform(id="ordinary", name="Current law"),
+        Reform(id="empty", name="Empty", baseline_parameter_changes={}),
+        Reform(
+            id="custom",
+            name="Custom",
+            baseline_parameter_changes={UNTOUCHED_PARAMETER: {"2027": 1}},
+        ),
+    ]
+    _use_registry(monkeypatch, {m.id: m for m in measures})
     assert list(
-        household_skip_check.selections([fuel, isa, second]).values()
+        household_skip_check.selections([m.id for m in measures]).values()
     ) == [
-        [fuel, isa, second],
-        [fuel, second],
-        [fuel, isa],
-        [fuel],
+        ["ordinary", "empty", "custom"],
+        ["ordinary", "custom"],
+        ["ordinary", "empty"],
+        ["ordinary"],
     ]
 
 
@@ -729,6 +737,27 @@ def test_a_change_to_code_a_modifier_imports_disables_every_rule(
     after = current_definitions()
     assert set(after) == set(before)
     assert all(after[id_] != before[id_] for id_ in before)
+
+
+def test_a_local_wildcard_import_disables_skips(scratch_package, monkeypatch):
+    helpers = scratch_package / "helpers"
+    helpers.mkdir()
+    (helpers / "__init__.py").write_text('__all__ = ["helper"]\n')
+    (helpers / "helper.py").write_text("VALUE = 12570\n")
+    (scratch_package / "measures" / "measure.py").write_text(
+        f"from {scratch_package.name}.helpers import *\n\n"
+        "def modifier(sim):\n    return helper.VALUE\n"
+    )
+    module = importlib.import_module(
+        f"{scratch_package.name}.measures.measure"
+    )
+    assert module.modifier(None) == 12_570
+    reform = reforms.get_reform("fuel_duty_rise_deferral")
+    _use_registry(
+        monkeypatch,
+        {reform.id: _changed(reform, simulation_modifier=module.modifier)},
+    )
+    assert current_definitions() == {}
 
 
 IMPORT_FORMS = (
@@ -1023,8 +1052,9 @@ def test_recording_a_check_turns_that_rule_on_and_leaves_the_others(
     assert not rule_is_current("fuel_duty_rise_deferral")
     written = json.loads(path.read_text())
     assert written["fuel_duty_rise_deferral"] == other
-    assert written["machine_games_duty_rise"] == (
-        current_definitions()["machine_games_duty_rise"]
+    assert (
+        written["machine_games_duty_rise"]
+        == (current_definitions()["machine_games_duty_rise"])
     )
 
 
@@ -1318,6 +1348,71 @@ def _rows(result):
     return {row["id"]: row for row in result["by_policy"]["measures"]}
 
 
+@pytest.mark.slow
+def test_reversing_allowance_writes_matches_independent_runs(monkeypatch):
+    writes = {"2027-04-01.2028-03-31": 0, "2027": 12_570}
+    measure = Reform(
+        id=reforms.PROPERTY_INCOME_RATES_ID,
+        name="Test property income",
+        baseline_parameter_changes={reforms.PERSONAL_ALLOWANCE: writes},
+        parameter_changes={
+            reforms.PERSONAL_ALLOWANCE: dict(reversed(writes.items()))
+        },
+    )
+    _use_registry(monkeypatch, {measure.id: measure})
+    answers = _answers(age=40, employment_income=50_000, salary_year=2027)
+    assert not provably_unaffected(measure.id, answers, 2027)
+    before, after = [
+        household_skip_check.net_incomes([answers], 2027, side)[0]
+        for side in household_skip_check.own_sides(measure)
+    ]
+    expected = round(after - before, 2)
+    assert expected == -4_974
+
+    def calculate():
+        return household_impact.calculate_household_impact(
+            answers, [measure.id], 2027, include=("by_policy",)
+        )
+
+    result = calculate()
+    assert result["net_income"]["change"] == expected
+    assert _rows(result)[measure.id]["change"] == expected
+
+    def cache_miss(*args):
+        pytest.fail("identical writes should reuse both cached runs")
+
+    monkeypatch.setattr(household_impact, "_compute", cache_miss)
+    assert calculate()["net_income"] == result["net_income"]
+
+
+def test_withdrawn_baselines_reuse_only_identically_ordered_writes(
+    monkeypatch,
+):
+    writes = {"2027-04-01.2028-03-31": 0, "2027": 12_570}
+    baselines = [writes, dict(reversed(writes.items())), writes]
+    measures = {
+        name: Reform(
+            id=name,
+            name=name,
+            baseline_parameter_changes={reforms.PERSONAL_ALLOWANCE: periods},
+        )
+        for name, periods in zip(("first", "second", "third"), baselines)
+    }
+    calls = []
+
+    def net_incomes(_households, _year, side):
+        periods = side["parameter_changes"].get(reforms.PERSONAL_ALLOWANCE)
+        if not periods:
+            return [0]
+        calls.append(list(periods))
+        return [next(reversed(periods.values()))]
+
+    monkeypatch.setattr(household_skip_check, "net_incomes", net_incomes)
+    check = household_skip_check.check_withdrawn([_answers()], 2027, measures)
+    assert [effect.change for effect in check.effects] == [-12_570, 0, -12_570]
+    assert calls == [list(writes), list(reversed(writes))]
+
+
 @pytest.mark.usefixtures("state_pension_ages", "every_rule_current")
 @given(
     answers=households(),
@@ -1475,6 +1570,29 @@ def _engine_that_moves_nothing(patch):
     )
 
 
+def test_a_later_predicate_error_keeps_the_first_disproof(monkeypatch):
+    measure = "machine_games_duty_rise"
+    households_ = [_answers(age=40), _answers(age=41)]
+    check = household_skip_check.YearCheck(2027, households_)
+
+    def predicate(_measure, answers, _year):
+        if answers.age == 41:
+            raise RuntimeError("second household")
+        return True
+
+    monkeypatch.setattr(
+        household_skip_check, "rule_says_unaffected", predicate
+    )
+    _engine_that_moves(
+        monkeypatch, measure, lambda *_: True, {"only": [measure]}
+    )
+    with pytest.raises(RuntimeError, match="second household"):
+        household_skip_check.check_selection(
+            households_, 2027, "only", [measure], check=check
+        )
+    assert [(e.household, e.change) for e in check.broken()] == [(0, 1.0)]
+
+
 @pytest.mark.usefixtures("state_pension_ages")
 @given(
     answers=households(),
@@ -1543,7 +1661,7 @@ class _InThisProcess:
     """The part of ``ProcessPoolExecutor`` the recheck uses, here, so that its
     years run on the test's stand-in engine."""
 
-    def __init__(self, _processes):
+    def __init__(self, _processes, *, mp_context=None):
         pass
 
     def __enter__(self):
@@ -1601,9 +1719,16 @@ def _recheck(verify, *measures):
 def test_the_recheck_turns_on_a_rule_that_holds_and_not_a_wrong_one(
     moved, verify, record, monkeypatch, capsys
 ):
-    """The whole recheck but for the engine: named households, every year,
-    both selections, the file."""
+    """Check every selection, including ones that omit the wrong rule."""
     right, wrong = "fuel_duty_rise_deferral", "machine_games_duty_rise"
+    _use_registry(
+        monkeypatch,
+        {
+            wrong: _changed(
+                reforms.get_reform(wrong), baseline_parameter_changes={}
+            )
+        },
+    )
     _engine_that_moves(monkeypatch, wrong, moved)
     assert _recheck(verify, right, wrong) == 1
     assert rule_is_current(right)
@@ -1613,8 +1738,92 @@ def test_the_recheck_turns_on_a_rule_that_holds_and_not_a_wrong_one(
     assert f"{wrong}: the rule is wrong" in output
     assert "{'age': 45}" in output
     # In every selection the measure is in
-    for selection in household_skip_check.selections():
-        assert f"selection {selection}:" in output
+    for selection, ids in household_skip_check.selections().items():
+        if wrong in ids:
+            assert f"selection {selection}:" in output
+
+
+@pytest.mark.usefixtures("state_pension_ages")
+def test_an_overlapping_fuel_recheck_cannot_restore_a_disproved_rule(
+    verify, record, monkeypatch
+):
+    games, fuel = "machine_games_duty_rise", "fuel_duty_rise_deferral"
+    record_checked([games])
+    # The fuel writer has its own process-local copy of the starting record.
+    spec = importlib.util.spec_from_file_location(
+        "fuel_writer", household_skip_definitions.__file__
+    )
+    writer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(writer)
+    writer.files = household_skip_definitions.files
+    assert games in writer.checked_definitions()
+
+    def unsafe_rule(measure, answers, year):
+        if measure == games:
+            return answers.higher_stake_machine_losses <= 500
+        return rule_says_unaffected(measure, answers, year)
+
+    monkeypatch.setattr(
+        household_skip_check, "rule_says_unaffected", unsafe_rule
+    )
+    monkeypatch.setattr(
+        household_skip_check,
+        "generated_households",
+        lambda count, seed: [_answers(higher_stake_machine_losses=500)]
+        * count,
+    )
+    _engine_that_moves(
+        monkeypatch,
+        games,
+        lambda answers, _: answers.higher_stake_machine_losses > 0,
+    )
+    assert verify.recheck([games], 1, 2026, 1) == 1
+    assert json.loads(record.read_text()) == {}
+    # The named-only recheck sees no contradiction and records just fuel.
+    monkeypatch.setattr("uk_budget_data.household_skip_definitions", writer)
+    assert _recheck(verify, fuel) == 0
+    assert json.loads(record.read_text()) == {
+        fuel: current_definitions()[fuel]
+    }
+
+
+def _install_property_measure(patch, allowance):
+    measure = Reform(
+        id=reforms.PROPERTY_INCOME_RATES_ID,
+        name="Test property income",
+        parameter_changes={reforms.PERSONAL_ALLOWANCE: {"2027": allowance}},
+    )
+    patch.setattr(reforms, "_AUTUMN_BUDGET_2026_REFORMS_CACHE", [measure])
+    patch.setattr(reforms, "_REFORM_LOOKUP_CACHE", {measure.id: measure})
+    clear_definition_cache()
+
+
+def _different_worker_definition():
+    patch = pytest.MonkeyPatch()
+    _install_property_measure(patch, 12_570)
+    _engine_that_moves_nothing(patch)
+
+
+def test_a_spawned_worker_must_check_the_parents_definition(
+    record, monkeypatch, capsys
+):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    verify = importlib.import_module("verify_household_skips")
+    _install_property_measure(monkeypatch, 0)
+    monkeypatch.setattr(
+        verify,
+        "ProcessPoolExecutor",
+        partial(
+            ProcessPoolExecutor,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_different_worker_definition,
+        ),
+    )
+    measure = reforms.PROPERTY_INCOME_RATES_ID
+    code = _recheck(verify, measure)
+    assert json.loads(record.read_text()) == {}
+    assert code == 1
+    assert f"Definition mismatch for {measure}" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("state_pension_ages")
