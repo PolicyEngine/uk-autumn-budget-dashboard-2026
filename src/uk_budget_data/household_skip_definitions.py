@@ -36,8 +36,10 @@ A digest covers what a measure's own run reads from the definitions:
   most of the package, so following it from every import would turn every rule
   off at any edit to anything.
 
-It does not cover the rest of the household calculation, the forecast or the
-engine. The differential test in ``tests/test_household_skips.py`` runs the
+It does not cover the code of the rest of the household calculation, the
+forecast or the engine. A forecast or engine release can still change a digest
+through the parameter values a measure writes: the fuel duty measure's rates
+follow forecast RPI, for one. The differential test in ``tests/test_household_skips.py`` runs the
 rules that are current against the engine on every CI run, so a change to any
 of them that breaks a rule for a household it runs fails there. The walk reads
 import statements, so it doesn't see a module loaded by name or a file a
