@@ -1052,9 +1052,8 @@ def test_recording_a_check_turns_that_rule_on_and_leaves_the_others(
     assert not rule_is_current("fuel_duty_rise_deferral")
     written = json.loads(path.read_text())
     assert written["fuel_duty_rise_deferral"] == other
-    assert (
-        written["machine_games_duty_rise"]
-        == (current_definitions()["machine_games_duty_rise"])
+    assert written["machine_games_duty_rise"] == (
+        current_definitions()["machine_games_duty_rise"]
     )
 
 
