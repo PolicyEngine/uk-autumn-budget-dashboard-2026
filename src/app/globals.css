@@ -2021,6 +2021,20 @@ html[data-site-nav-shown] {
   color: var(--band-ink-muted);
 }
 
+/* A line of its own under the links, last at every width. */
+.site-footer-funding {
+  order: 4;
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-caption);
+  color: var(--band-ink);
+}
+
+.site-footer-funding a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 @media (max-width: 1024px) {
   .site-footer-inner {
     padding: 16px 24px;

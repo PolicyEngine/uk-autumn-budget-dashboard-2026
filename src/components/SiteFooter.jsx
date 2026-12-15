@@ -28,6 +28,13 @@ export default function SiteFooter() {
           ))}
         </nav>
         <p className="site-footer-copy">&copy; {new Date().getFullYear()} PolicyEngine</p>
+        {/* The Nuffield Foundation's shorter acknowledgement, word for word (Guide
+            for grant-holders, July 2025, section 3.4). */}
+        <p className="site-footer-funding">
+          This project has been funded by the Nuffield Foundation, but the views expressed are those of
+          the authors and not necessarily the Foundation. Visit{" "}
+          <a href="https://www.nuffieldfoundation.org/">nuffieldfoundation.org</a>
+        </p>
       </div>
     </footer>
   );
