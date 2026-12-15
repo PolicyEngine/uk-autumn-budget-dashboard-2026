@@ -62,10 +62,12 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
 from importlib.resources import files
 from importlib.util import resolve_name
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Optional
 
 from uk_budget_data.definitions import identity_core
@@ -274,21 +276,6 @@ def _registered_measures() -> list:
     ]
 
 
-def recheck_sources() -> dict | None:
-    """Read the covered source bytes afresh, independently of the cached
-    startup digests. A receipt also covers the modifier's own module."""
-    try:
-        measures = _registered_measures()
-        sources = _shared_code(measures)
-        for module in _modifier_modules(measures):
-            path = Path(importlib.import_module(module).__file__)
-            sources[module] = hashlib.sha256(path.read_bytes()).hexdigest()
-        return sources
-    except Exception as error:
-        logger.warning("Cannot verify household skip sources: %s", error)
-        return None
-
-
 def _definitions_now() -> dict:
     config = DataConfig()
     measures = _registered_measures()
@@ -398,10 +385,10 @@ def forget_checked(measure_ids: Iterable[str]) -> Path:
     return _update_checked({id_: None for id_ in measure_ids})
 
 
-def _update_checked(changes: dict[str, str | None]) -> Path:
-    """Merge only this check's results into the latest record under lock."""
+@contextmanager
+def _locked_record():
+    """Take the writer's lock and reserve space beside the record."""
     import fcntl
-    from tempfile import TemporaryDirectory
 
     path = Path(str(files("uk_budget_data").joinpath(CHECKED_FILE))).resolve()
     # The lock must survive replacement, stay outside the deployed package
@@ -410,19 +397,35 @@ def _update_checked(changes: dict[str, str | None]) -> Path:
     locks.mkdir(mode=0o700, parents=True, exist_ok=True)
     key = hashlib.sha256(os.fsencode(path)).hexdigest()
     with (locks / f"{key}.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError as error:
+            error.filename = lock.name
+            raise
+        with TemporaryDirectory(dir=path.parent) as directory:
+            yield path, Path(directory) / path.name
+
+
+def check_record_writable() -> Path:
+    """Exercise the lock and staging directory without replacing the record."""
+    with _locked_record() as (path, temporary):
+        temporary.touch()
+        return path
+
+
+def _update_checked(changes: dict[str, str | None]) -> Path:
+    """Merge only this check's results into the latest record under lock."""
+    with _locked_record() as (path, temporary):
         checked = _load_checked(path)
         for id_, digest in changes.items():
             if digest is None:
                 checked.pop(id_, None)
             else:
                 checked[id_] = digest
-        with TemporaryDirectory(dir=path.parent) as directory:
-            temporary = Path(directory) / path.name
-            temporary.write_text(
-                json.dumps(checked, indent=2, sort_keys=True) + "\n"
-            )
-            temporary.replace(path)
+        temporary.write_text(
+            json.dumps(checked, indent=2, sort_keys=True) + "\n"
+        )
+        temporary.replace(path)
         # Keep the definitions the process computed at startup.
         _read_checked.cache_clear()
     return path

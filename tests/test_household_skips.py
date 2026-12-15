@@ -19,8 +19,8 @@ The invariants, for every household, year and selection of measures:
    modifier runs included, stays the same for a label or another checkout, and
    doesn't depend on the process.
 5. Only a check the rule passed, on households it said £0 for and on the
-   definition the check started on, turns a rule on, and a check that shows a
-   rule wrong turns it off whatever else happens.
+   definition the check started on, turns a rule on. A check that shows a
+   rule wrong turns it off or reports what to remove by hand.
 6. The check's batch: a household in a batch gets what it gets alone, to the
    last bit.
 
@@ -47,9 +47,8 @@ import sys
 import tarfile
 import textwrap
 import uuid
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
-from functools import partial
 from pathlib import Path
 
 import pytest
@@ -1724,7 +1723,7 @@ class _InThisProcess:
     """The part of ``ProcessPoolExecutor`` the recheck uses, here, so that its
     years run on the test's stand-in engine."""
 
-    def __init__(self, _processes, *, mp_context=None):
+    def __init__(self, _processes, **options):
         pass
 
     def __enter__(self):
@@ -1912,65 +1911,162 @@ def test_concurrent_writers_lock_and_replace_the_record(record, monkeypatch):
         assert json.loads(record.read_text()) == fuel
 
 
-def _install_property_measure(patch, allowance):
-    measure = Reform(
-        id=reforms.PROPERTY_INCOME_RATES_ID,
-        name="Test property income",
-        parameter_changes={reforms.PERSONAL_ALLOWANCE: {"2027": allowance}},
+@pytest.fixture
+def spawned_recheck(tmp_path):
+    """A small importable package for the real spawn pools. Keep the digest
+    walk and writer, but give them just one measure and a £0 or £1 effect.
+    Each fresh interpreter can do this without loading policyengine."""
+    package = tmp_path / "uk_budget_data"
+    package.mkdir()
+    source = Path(household_skip_definitions.__file__).parent
+    for name in (
+        "household_skip_definitions.py",
+        "budget_years.py",
+        "budget_years.json",
+    ):
+        shutil.copyfile(source / name, package / name)
+
+    def module(name, body):
+        path = package / f"{name}.py"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(textwrap.dedent(body))
+
+    module("__init__", "")
+    module("definitions", "def identity_core(side): return side")
+    module("models", "DataConfig = dict")
+    module("publication/__init__", "")
+    module(
+        "publication/receipt",
+        """
+        DEFINITION_REVISION = None
+        def measure_identities(*args):
+            return {}, {}
+    """,
     )
-    patch.setattr(reforms, "_AUTUMN_BUDGET_2026_REFORMS_CACHE", [measure])
-    patch.setattr(reforms, "_REFORM_LOOKUP_CACHE", {measure.id: measure})
-    clear_definition_cache()
-
-
-def _different_worker_definition():
-    patch = pytest.MonkeyPatch()
-    _install_property_measure(patch, 12_570)
-    _engine_that_moves_nothing(patch)
-
-
-def test_a_spawned_worker_must_check_the_parents_definition(
-    record, monkeypatch, capsys
-):
-    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
-    verify = importlib.import_module("verify_household_skips")
-    _install_property_measure(monkeypatch, 0)
-    monkeypatch.setattr(
-        verify,
-        "ProcessPoolExecutor",
-        partial(
-            ProcessPoolExecutor,
-            mp_context=multiprocessing.get_context("spawn"),
-            initializer=_different_worker_definition,
-        ),
+    module(
+        "reforms",
+        """
+        from types import SimpleNamespace
+        from .measure import modifier
+        AUTUMN_BUDGET_2026_COMBINED_ID = "combined"
+        measure = SimpleNamespace(
+            id="property_income_rates_up", simulation_modifier=modifier,
+            baseline_simulation_modifier=None, baseline_scenario_for=lambda _: None,
+        )
+        def get_autumn_budget_2026_reforms():
+            return [measure]
+    """,
     )
-    measure = reforms.PROPERTY_INCOME_RATES_ID
-    code = _recheck(verify, measure)
-    assert json.loads(record.read_text()) == {}
-    assert code == 1
-    assert f"Definition mismatch for {measure}" in capsys.readouterr().out
-
-
-def _install_helper_measure(package, patch=None):
-    patch = patch or pytest.MonkeyPatch()
-    patch.setattr(household_skip_definitions, "PACKAGE", package)
-    module = importlib.import_module(f"{package}.measures.measure")
-    measure = Reform(
-        id=reforms.PROPERTY_INCOME_RATES_ID,
-        name="Test property income",
-        simulation_modifier=module.modifier,
+    module(
+        "household_impact",
+        """
+        from types import SimpleNamespace
+        from .reforms import measure
+        SKIP_REASONS = {measure.id: "test"}
+        def measure_sides(ids, config):
+            side = {"parameter_changes": {}}
+            return SimpleNamespace(before=side, singles={measure.id: side})
+    """,
     )
-    patch.setattr(reforms, "_AUTUMN_BUDGET_2026_REFORMS_CACHE", [measure])
-    patch.setattr(reforms, "_REFORM_LOOKUP_CACHE", {measure.id: measure})
-    clear_definition_cache()
-    _engine_that_moves(patch, measure.id, lambda *_: module.modifier(None))
+    module(
+        "household_skip_check",
+        """
+        from collections import namedtuple
+        from .reforms import measure
+        NAMED_HOUSEHOLDS = {"one": {}}
+        Effect = namedtuple("Effect", "measure year selection household change rule_says_unaffected")
+        def generated_households(count, seed):
+            return []
+        class YearCheck:
+            def __init__(self, year, households):
+                self.effects = []
+            def broken(self):
+                return [e for e in self.effects if e.change]
+        def check_year(households, year, check):
+            change = float(measure.simulation_modifier(None))
+            check.effects.append(Effect(measure.id, year, "all", 0, change, True))
+        def smallest_counterexample(effect, answers):
+            return answers, effect.change
+        def describe(answers):
+            return answers
+    """,
+    )
+    module(
+        "measure",
+        """
+        from . import helper
 
-
-def test_spawned_recheck_ignores_stale_helper_bytecode(
-    scratch_package, record, monkeypatch, capsys
-):
-    helper = scratch_package / "helper.py"
+        def modifier(sim):
+            return helper.VALUE
+    """,
+    )
+    record = package / household_skip_definitions.CHECKED_FILE
+    record.write_text("{}\n")
+    helper = package / "helper.py"
     helper.write_text("VALUE = 0\n")
+
+    def run(*flags, before="", at_spawn="", preload=False):
+        # Set sys.path explicitly so the parent finds this package under
+        # -E and -I too. Spawn replays this script before pool initialization.
+        script = tmp_path / "run.py"
+        scripts = Path(__file__).parents[1] / "scripts"
+        script.write_text(
+            textwrap.dedent(
+                f"""
+                import sys
+                from pathlib import Path
+                sys.path[:0] = [{str(tmp_path)!r}, {str(scripts)!r}]
+                import verify_household_skips as verify
+                if __name__ == "__mp_main__" and {preload}:
+                    import uk_budget_data
+                if __name__ == "__main__":
+                    from uk_budget_data import household_skip_check
+                    from uk_budget_data import household_skip_definitions as d
+                    helper = Path({str(helper)!r})
+                    measure = {reforms.PROPERTY_INCOME_RATES_ID!r}
+                    d.current_definitions()
+                    {before}
+                    executor = verify.ProcessPoolExecutor
+                    def pool(*args, **kwargs):
+                        {at_spawn}
+                        return executor(*args, **kwargs)
+                    verify.ProcessPoolExecutor = pool
+                    code = verify.recheck([measure], 0, 2026, 1)
+                    d.clear_definition_cache()
+                    print("Afterwards", d.rule_statuses([measure])[measure])
+                    sys.exit(code)
+                """
+            )
+        )
+        return subprocess.run(
+            [sys.executable, "-B", *flags, str(script)],
+            cwd=tmp_path,
+            env={**os.environ, "HOME": str(tmp_path)},
+            capture_output=True,
+            text=True,
+        )
+
+    return helper, record, run
+
+
+def test_a_spawned_worker_must_check_the_parents_definition(spawned_recheck):
+    helper, record, run = spawned_recheck
+    helper.write_text("VALUE = 1\n")
+    result = run(before=r'helper.write_text("VALUE = 0\n")')
+    assert result.returncode == 1, result.stderr
+    assert "Definition mismatch for property_income_rates_up" in result.stdout
+    assert json.loads(record.read_text()) == {}
+
+
+@pytest.mark.parametrize(
+    "flags", [(), ("-E",), ("-I",)], ids=["normal", "-E", "-I"]
+)
+def test_spawned_recheck_ignores_stale_helper_bytecode(
+    spawned_recheck, flags, monkeypatch
+):
+    helper, record, run = spawned_recheck
+    # Put the stale file where Python looks when it ignores the environment.
+    monkeypatch.setattr(sys, "pycache_prefix", None)
     stamp = helper.stat()
     py_compile.compile(
         str(helper),
@@ -1979,45 +2075,115 @@ def test_spawned_recheck_ignores_stale_helper_bytecode(
     )
     helper.write_text("VALUE = 1\n")
     os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-    (scratch_package / "measures" / "measure.py").write_text(
-        "from .. import helper\n\ndef modifier(sim):\n    return helper.VALUE\n"
-    )
-    _install_helper_measure(scratch_package.name, monkeypatch)
-    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
-    verify = importlib.import_module("verify_household_skips")
-    monkeypatch.setattr(
-        verify,
-        "ProcessPoolExecutor",
-        partial(
-            ProcessPoolExecutor,
-            mp_context=multiprocessing.get_context("spawn"),
-            initializer=_install_helper_measure,
-            initargs=(scratch_package.name,),
-        ),
-    )
-    monkeypatch.setattr(verify, "_smallest_households", lambda *_: {})
-    measure = reforms.PROPERTY_INCOME_RATES_ID
-    code = _recheck(verify, measure)
+    result = run(*flags)
     assert json.loads(record.read_text()) == {}
-    assert code == 1
-    assert f"{measure}: the rule is wrong" in capsys.readouterr().out
+    assert result.returncode == 1, result.stderr
+    assert "property_income_rates_up: the rule is wrong" in result.stdout
+    assert "the run shows 1.0" in result.stdout
 
 
-def test_editing_covered_source_during_a_recheck_blocks_recording(
-    verify, scratch_package, record, monkeypatch
+def test_a_helper_restored_after_import_cannot_pass(spawned_recheck):
+    helper, record, run = spawned_recheck
+    helper.write_text("VALUE = 1\n")
+    # The live helper changes after the parent's read. Restore it just after
+    # the worker imports the helper, before that worker computes its digest.
+    with (helper.parent / "household_skip_check.py").open("a") as module:
+        module.write(
+            "\nfrom pathlib import Path\n"
+            f"Path({str(helper)!r}).write_text('VALUE = 1\\n')\n"
+            "print('Imported check', __file__)\n"
+        )
+    result = run(at_spawn=r'helper.write_text("VALUE = 0\n")')
+    assert helper.read_text() == "VALUE = 1\n"
+    assert json.loads(record.read_text()) == {}
+    assert result.returncode == 1, result.stderr
+    assert "the run shows 1.0" in result.stdout
+    # The parent, the year worker and the shrinking worker, in that order.
+    parent, yearly, shrinking = re.findall(
+        r"Imported check (.*)", result.stdout
+    )
+    assert parent != yearly == shrinking
+    assert not Path(yearly).exists()
+
+
+def test_editing_covered_source_during_a_recheck_turns_the_rule_off(
+    spawned_recheck,
 ):
-    _install_property_measure(monkeypatch, 0)
-    _engine_that_moves_nothing(monkeypatch)
-    check_year = household_skip_check.check_year
+    helper, record, run = spawned_recheck
+    result = run(at_spawn=r'helper.write_text("VALUE = 1\n")')
+    assert result.returncode == 0, result.stderr
+    assert "property_income_rates_up" in json.loads(record.read_text())
+    assert f"Afterwards {CHANGED}" in result.stdout
 
-    def edit_after_check(*args, **kwargs):
-        check_year(*args, **kwargs)
-        (scratch_package / "__init__.py").write_text("VALUE = 0\n")
 
-    monkeypatch.setattr(household_skip_check, "check_year", edit_after_check)
-    code = _recheck(verify, reforms.PROPERTY_INCOME_RATES_ID)
+def test_a_worker_importing_the_live_package_fails_the_year(spawned_recheck):
+    _, record, run = spawned_recheck
+    result = run(preload=True)
+    assert result.returncode == 1, result.stderr
+    assert "didn't finish" in result.stdout
+    assert str(POLICY_YEARS[0]) in result.stdout
     assert json.loads(record.read_text()) == {}
-    assert code == 1
+
+
+@pytest.mark.parametrize("blocked", ["home", "record folder"])
+def test_an_unwritable_path_stops_the_recheck_before_any_worker(
+    verify, record, monkeypatch, capsys, blocked
+):
+    measure = "machine_games_duty_rise"
+    record_checked([measure])
+    if blocked == "home":
+        # A file in place of the home directory fails even as root.
+        path = record.parent / "unwritable-home"
+        path.touch()
+        monkeypatch.setenv("HOME", str(path))
+    else:
+        path = record.parent
+        mkdir = os.mkdir
+
+        def deny_creation(directory, *args, **kwargs):
+            if Path(directory).parent == path:
+                raise PermissionError(13, "Permission denied", directory)
+            return mkdir(directory, *args, **kwargs)
+
+        monkeypatch.setattr(os, "mkdir", deny_creation)
+
+    def no_workers(*args, **kwargs):
+        pytest.fail("started workers without a writable lock and record")
+
+    monkeypatch.setattr(verify, "ProcessPoolExecutor", no_workers)
+    assert _recheck(verify, measure) == 2
+    assert str(path) in capsys.readouterr().out
+    assert rule_is_current(measure)
+
+
+@pytest.mark.usefixtures("state_pension_ages")
+def test_a_failed_revocation_reports_every_year_and_the_rule_still_on(
+    verify, record, monkeypatch, capsys
+):
+    wrong = "machine_games_duty_rise"
+    record_checked([wrong])
+    _engine_that_moves(
+        monkeypatch, wrong, lambda answers, _: answers.age == 45
+    )
+    replace = Path.replace
+
+    def fail_revocation(source, target):
+        if target == record and wrong not in json.loads(source.read_text()):
+            raise PermissionError("lost write access")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail_revocation)
+    assert _recheck(verify, wrong) == 1
+    clear_definition_cache()
+    assert rule_is_current(wrong)
+    output = capsys.readouterr().out
+    assert "lost write access" in output
+    assert f"Remove {wrong} from {record} by hand" in output
+    assert "so it is off" not in output
+    assert f"Removed {wrong}" not in output
+    for year in POLICY_YEARS:
+        assert f"{year}, selection " in output
+    assert "the run shows 1.0" in output
 
 
 @pytest.mark.parametrize("counting_error", [False, True])

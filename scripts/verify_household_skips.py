@@ -14,25 +14,29 @@ prints each measure's rule and exits 1 if a registered measure's rule is off.
 selects the rules that are off (or the ones named) for recording. When there
 is work, it checks every registered rule against the engine for the named
 households and generated ones (``--households``, ``--seed``), in every policy
-year and selection whose before side differs. A selected rule that holds
-everywhere and whose digest matches the parent's in every worker gets the
-startup digest in ``src/uk_budget_data/household_skip_rules.json``. Commit
-that file. A change in covered sources between the start and end of the
-check blocks all new records. A rule that fails loses any digest it had
-when the worker reports the disproof, even if a later run in that year raised
-an exception. The command then tries to reduce the counterexample by restoring
-form defaults. If that fails, it prints the household as found. A disproof,
-digest mismatch or unfinished year makes the command exit 1. If any year is
-unfinished, the command names it and records no new checks.
+year and selection whose before side differs. Both pools run one temporary
+copy of the package. A selected rule that holds everywhere and whose digest
+matches the parent's in every worker gets the startup digest in
+``src/uk_budget_data/household_skip_rules.json``. Commit that file.
+
+The command tests the lock and record folder first and exits 2 if it cannot
+write to them. It removes a disproved rule as soon as a worker reports it,
+even if a later run that year failed. If the write fails, the command names
+the rules to remove by hand. It prints a smaller counterexample when it can.
+A disproof, digest mismatch or unfinished year makes the command exit 1.
+An unfinished year blocks all new records.
 """
 
 import argparse
 import multiprocessing
 import os
+import shutil
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from contextlib import contextmanager
+from concurrent.futures.process import BrokenProcessPool
+from functools import partial
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
@@ -64,23 +68,34 @@ def gen(count, seed=2026):
     return generated_households(count, seed)
 
 
-@contextmanager
-def _worker_pool(processes):
-    # Set the prefix before spawn. Even an initializer may import helpers
-    # whose timestamp-based bytecode is stale despite matching size and mtime.
-    with TemporaryDirectory() as cache:
-        previous = os.environ.get("PYTHONPYCACHEPREFIX")
-        os.environ["PYTHONPYCACHEPREFIX"] = cache
-        try:
-            with ProcessPoolExecutor(
-                processes, mp_context=multiprocessing.get_context("spawn")
-            ) as pool:
-                yield pool
-        finally:
-            if previous is None:
-                os.environ.pop("PYTHONPYCACHEPREFIX", None)
-            else:
-                os.environ["PYTHONPYCACHEPREFIX"] = previous
+def _use_copy(package):
+    # Spawn runs this before unpickling even the first household or effect.
+    sys.path.insert(0, str(package.parent))
+    import uk_budget_data
+
+    if Path(uk_budget_data.__file__).resolve() != package / "__init__.py":
+        raise ImportError(
+            f"Expected {package}, loaded {uk_budget_data.__file__}"
+        )
+
+
+def _worker_pools(processes, root):
+    import uk_budget_data
+
+    source = Path(uk_budget_data.__file__).parent
+    package = Path(root).resolve() / source.name
+    for path in source.rglob("*"):
+        if path.suffix in {".py", ".json"} and "__pycache__" not in path.parts:
+            copy = package / path.relative_to(source)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, copy)
+    return partial(
+        ProcessPoolExecutor,
+        processes,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_use_copy,
+        initargs=(package,),
+    )
 
 
 def _check_one_year(args):
@@ -125,18 +140,17 @@ def _shrink(args):
     return check.smallest_counterexample(*args)
 
 
-def _smallest_households(found: list, processes: int) -> dict:
-    """``{(measure, year, selection): (answers, change)}``: the smallest
-    household showing each of the disproofs ``found``, as far as this gets.
-
-    Each takes runs of its own, any of which can kill a worker, and a pool that
-    has broken takes no more work. So it has a pool of its own, and runs after
-    the rules are off: a failure here costs only the shorter answer."""
+def _smallest_households(failures, workers) -> dict:
+    """Try to shrink each counterexample in a separate pool. If that pool
+    fails, the parent still has the original households and disproofs."""
+    if not failures:
+        return {}
     smallest = {}
     try:
-        with _worker_pool(processes) as pool:
+        with workers() as pool:
             jobs = {
                 pool.submit(_shrink, (effect, answers)): effect
+                for found in failures.values()
                 for effect, answers in found
             }
             for job in as_completed(jobs):
@@ -148,6 +162,17 @@ def _smallest_households(found: list, processes: int) -> dict:
     return smallest
 
 
+def _rules_to_check(statuses):
+    from uk_budget_data import household_skip_definitions as definitions
+
+    skip = {
+        definitions.CURRENT,
+        definitions.NO_RULE,
+        definitions.NOT_REGISTERED,
+    }
+    return [id_ for id_, state in statuses.items() if state not in skip]
+
+
 def status() -> int:
     from uk_budget_data import household_impact as hi
     from uk_budget_data import household_skip_definitions as definitions
@@ -156,19 +181,13 @@ def status() -> int:
     checked = definitions.checked_definitions()
     current = definitions.current_definitions()
     width = max(len(id_) for id_ in statuses)
-    off = []
+    off = _rules_to_check(statuses)
     for id_, state in statuses.items():
         print(
             f"{id_:<{width}}  {state}"
             f"  (checked {checked.get(id_, 'never')[:12]},"
             f" now {current.get(id_, 'none')[:12]})"
         )
-        if state not in (
-            definitions.CURRENT,
-            definitions.NO_RULE,
-            definitions.NOT_REGISTERED,
-        ):
-            off.append(id_)
     if off:
         print(
             f"\n{len(off)} registered measure(s) run in full until rechecked: "
@@ -188,29 +207,18 @@ def recheck(measures, households, seed, processes) -> int:
     from uk_budget_data.budget_years import POLICY_YEARS
 
     statuses = definitions.rule_statuses(hi.SKIP_REASONS)
-    unknown = [id_ for id_ in measures if id_ not in hi.SKIP_REASONS]
-    unregistered = [
-        id_
+    refused = [
+        f"{id_} has no rule" for id_ in measures if id_ not in hi.SKIP_REASONS
+    ]
+    refused.extend(
+        f"{id_} isn't registered"
         for id_ in measures
         if statuses.get(id_) == definitions.NOT_REGISTERED
-    ]
-    refused = [
-        *(f"{id_} has no rule" for id_ in unknown),
-        *(f"{id_} isn't registered" for id_ in unregistered),
-    ]
+    )
     if refused:
         print(f"No rule to check: {'; '.join(refused)}.")
         return 2
-    wanted = measures or [
-        id_
-        for id_, state in statuses.items()
-        if state
-        not in (
-            definitions.CURRENT,
-            definitions.NO_RULE,
-            definitions.NOT_REGISTERED,
-        )
-    ]
+    wanted = measures or _rules_to_check(statuses)
     if not wanted:
         print("Every registered measure's rule is current; nothing to check.")
         return 0
@@ -219,9 +227,10 @@ def recheck(measures, households, seed, processes) -> int:
     if unavailable:
         print(f"No definition to record for: {', '.join(unavailable)}")
         return 2
-    sources = definitions.recheck_sources()
-    if sources is None:
-        print("Cannot verify the source files. No new checks recorded.")
+    try:
+        record = definitions.check_record_writable()
+    except OSError as error:
+        print(f"Cannot write the lock or record: {error}. Nothing checked.")
         return 2
     print(
         f"Checking {', '.join(wanted)}: {len(check.NAMED_HOUSEHOLDS)} named "
@@ -233,41 +242,51 @@ def recheck(measures, households, seed, processes) -> int:
     failures = {}
     unfinished = {}
     mismatched = set()
-    with _worker_pool(processes) as pool:
-        years = {
-            pool.submit(_check_one_year, (year, households, seed)): year
-            for year in POLICY_YEARS
-        }
-        for finished in as_completed(years):
-            try:
-                year, year_covered, broken, error, digests = finished.result()
-            except Exception as error:
-                unfinished[years[finished]] = repr(error)
-                continue
-            if error is not None:
-                unfinished[year] = error
-            for id_ in wanted:
-                if digests.get(id_) != startup[id_]:
-                    mismatched.add(id_)
-                    print(
-                        f"Definition mismatch for {id_} in {year}: "
-                        f"expected {startup[id_]}, worker reported "
-                        f"{digests.get(id_) or 'no digest'}. Not recorded."
+    with TemporaryDirectory() as root:
+        try:
+            workers = _worker_pools(processes, root)
+        except OSError as error:
+            print(f"Cannot copy the package: {error}. Nothing checked.")
+            return 2
+        with workers() as pool:
+            years = {}
+            for year in POLICY_YEARS:
+                try:
+                    args = (year, households, seed)
+                    years[pool.submit(_check_one_year, args)] = year
+                except BrokenProcessPool as error:
+                    unfinished[year] = repr(error)
+            for finished in as_completed(years):
+                try:
+                    year, counts, broken, error, digests = finished.result()
+                except Exception as error:
+                    unfinished[years[finished]] = repr(error)
+                    continue
+                if error is not None:
+                    unfinished[year] = error
+                for id_ in wanted:
+                    if digests.get(id_) != startup[id_]:
+                        mismatched.add(id_)
+                        print(
+                            f"Definition mismatch for {id_} in {year}: "
+                            f"expected {startup[id_]}, worker reported "
+                            f"{digests.get(id_) or 'no digest'}. Not recorded."
+                        )
+                    ran, skipped = counts.get(id_, (0, 0))
+                    covered[id_][0] += ran
+                    covered[id_][1] += skipped
+                for effect, answers in broken:
+                    failures.setdefault(effect.measure, []).append(
+                        (effect, answers)
                     )
-                ran, skipped = year_covered.get(id_, (0, 0))
-                covered[id_][0] += ran
-                covered[id_][1] += skipped
-            for effect, answers in broken:
-                failures.setdefault(effect.measure, []).append(
-                    (effect, answers)
-                )
-            if broken:
-                # A rule on before this check has the digest still, and the
-                # digest doesn't cover the engine: a wrong rule must not stay
-                # on, whatever happens to the years still running.
-                definitions.forget_checked(
-                    effect.measure for effect, _ in broken
-                )
+                if broken:
+                    try:
+                        definitions.forget_checked(
+                            e.measure for e, _ in broken
+                        )
+                    except OSError as error:
+                        print(f"Cannot update {record}: {error}")
+        smallest = _smallest_households(failures, workers)
     print(f"Took {time.perf_counter() - started:.0f} s.")
     for id_ in wanted:
         print(
@@ -278,16 +297,8 @@ def recheck(measures, households, seed, processes) -> int:
     never_applied = [id_ for id_ in wanted if not covered[id_][1]]
     if never_applied:
         print(f"Checked nothing, so not recorded: {', '.join(never_applied)}")
-    smallest = (
-        _smallest_households(
-            [disproof for found in failures.values() for disproof in found],
-            processes,
-        )
-        if failures
-        else {}
-    )
     for id_, found in failures.items():
-        print(f"\n{id_}: the rule is wrong, so it is off.")
+        print(f"\n{id_}: the rule is wrong.")
         for effect, answers in sorted(
             found, key=lambda each: (each[0].year, each[0].selection)
         ):
@@ -299,10 +310,15 @@ def recheck(measures, households, seed, processes) -> int:
                 f"run shows {change!r}, for {check.describe(shown)}"
             )
     if failures:
-        print(
-            f"\nRemoved {', '.join(failures)} from "
-            f"{definitions.CHECKED_FILE}. Commit it."
-        )
+        still_on = [
+            id_ for id_ in failures if definitions.rule_is_current(id_)
+        ]
+        if still_on:
+            print(
+                f"Still on. Remove {', '.join(still_on)} from {record} by hand."
+            )
+        else:
+            print(f"Removed {', '.join(failures)} from {record}. Commit it.")
     if unfinished:
         # A rule passes on every year or not at all.
         print("\nThese years didn't finish, so no rule is recorded:")
@@ -312,10 +328,11 @@ def recheck(measures, households, seed, processes) -> int:
     blocked = {*failures, *never_applied, *mismatched}
     clean = [id_ for id_ in wanted if id_ not in blocked]
     if clean:
-        if definitions.recheck_sources() != sources:
-            print("Definition source changed. No new checks recorded.")
+        try:
+            path = definitions.record_checked(clean)
+        except OSError as error:
+            print(f"Cannot update {record}: {error}")
             return 1
-        path = definitions.record_checked(clean)
         print(f"\nRecorded {', '.join(clean)} in {path}. Commit it.")
     return 1 if blocked else 0
 
