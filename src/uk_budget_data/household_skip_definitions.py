@@ -59,6 +59,7 @@ import hashlib
 import importlib
 import json
 import logging
+import os
 import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
@@ -265,13 +266,32 @@ def _as_run(measure_ids: list, config: DataConfig) -> dict:
     }
 
 
-def _definitions_now() -> dict:
-    config = DataConfig()
-    measures = [
+def _registered_measures() -> list:
+    return [
         measure
         for measure in get_autumn_budget_2026_reforms()
         if measure.id != AUTUMN_BUDGET_2026_COMBINED_ID
     ]
+
+
+def recheck_sources() -> dict | None:
+    """Read the covered source bytes afresh, independently of the cached
+    startup digests. A receipt also covers the modifier's own module."""
+    try:
+        measures = _registered_measures()
+        sources = _shared_code(measures)
+        for module in _modifier_modules(measures):
+            path = Path(importlib.import_module(module).__file__)
+            sources[module] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return sources
+    except Exception as error:
+        logger.warning("Cannot verify household skip sources: %s", error)
+        return None
+
+
+def _definitions_now() -> dict:
+    config = DataConfig()
+    measures = _registered_measures()
     with_pre_budget_side = {
         measure.id
         for measure in measures
@@ -348,11 +368,7 @@ def rule_statuses(rules: Iterable[str]) -> dict:
     rules = set(rules)
     checked = checked_definitions()
     current = current_definitions()
-    registered = [
-        measure.id
-        for measure in get_autumn_budget_2026_reforms()
-        if measure.id != AUTUMN_BUDGET_2026_COMBINED_ID
-    ]
+    registered = [measure.id for measure in _registered_measures()]
 
     def status(id_: str) -> str:
         if id_ not in registered:
@@ -387,9 +403,13 @@ def _update_checked(changes: dict[str, str | None]) -> Path:
     import fcntl
     from tempfile import TemporaryDirectory
 
-    path = Path(str(files("uk_budget_data").joinpath(CHECKED_FILE)))
-    # Lock a stable sibling so readers can see the old or new file atomically.
-    with path.with_name(path.name + ".lock").open("a") as lock:
+    path = Path(str(files("uk_budget_data").joinpath(CHECKED_FILE))).resolve()
+    # The lock must survive replacement, stay outside the deployed package
+    # and be shared even by checks with different temporary directories.
+    locks = Path.home() / ".cache" / "uk-budget-data" / "household-skips"
+    locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = hashlib.sha256(os.fsencode(path)).hexdigest()
+    with (locks / f"{key}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         checked = _load_checked(path)
         for id_, digest in changes.items():

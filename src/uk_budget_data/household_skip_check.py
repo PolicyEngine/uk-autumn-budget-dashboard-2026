@@ -473,8 +473,8 @@ def _record(check, selection, measure, base, net):
                 year=check.year,
                 household=index,
                 change=after - before,
-                rule_says_unaffected=rule_says_unaffected(
-                    measure, answers, check.year
+                rule_says_unaffected=bool(
+                    rule_says_unaffected(measure, answers, check.year)
                 ),
             )
         )

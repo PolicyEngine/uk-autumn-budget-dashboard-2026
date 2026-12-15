@@ -39,7 +39,6 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
-/src/uk_budget_data/household_skip_rules.json.lock
 
 # Large data files (full versions kept locally, sampled versions checked in)
 public/data/household_scatter_full.csv

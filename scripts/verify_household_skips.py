@@ -11,14 +11,14 @@ prints each measure's rule and exits 1 if a registered measure's rule is off.
 
     uv run python scripts/verify_household_skips.py --recheck [MEASURE ...]
 
-runs the rules that are off (or the ones named) against the engine, for the
-named households and generated ones (``--households``, ``--seed``), in every
-policy year, in every selection whose before side differs. A rule that holds
-everywhere and whose digest matches the parent's in every worker gets
-the digest the code had when the command started in
-``src/uk_budget_data/household_skip_rules.json``: commit that file. An edit
-while it runs leaves that rule off. Each year's check runs every rule, whichever
-the command named. A rule that fails, named or not, loses any digest it had
+selects the rules that are off (or the ones named) for recording. When there
+is work, it checks every registered rule against the engine for the named
+households and generated ones (``--households``, ``--seed``), in every policy
+year and selection whose before side differs. A selected rule that holds
+everywhere and whose digest matches the parent's in every worker gets the
+startup digest in ``src/uk_budget_data/household_skip_rules.json``. Commit
+that file. A change in covered sources between the start and end of the
+check blocks all new records. A rule that fails loses any digest it had
 when the worker reports the disproof, even if a later run in that year raised
 an exception. The command then tries to reduce the counterexample by restoring
 form defaults. If that fails, it prints the household as found. A disproof,
@@ -28,17 +28,18 @@ unfinished, the command names it and records no new checks.
 
 import argparse
 import multiprocessing
+import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
 
 
 def case(args):
     """One (household, year) through the calculator itself, every measure
     run, for ``modal_verify_household_skips.py``: the measures whose rule
     says £0 and whose run shows otherwise, as (id, change, status)."""
-    import os
-
     os.environ.pop("HOUSEHOLD_RUNNER", None)
     from uk_budget_data import household_impact as hi
 
@@ -61,6 +62,25 @@ def gen(count, seed=2026):
     from uk_budget_data.household_skip_check import generated_households
 
     return generated_households(count, seed)
+
+
+@contextmanager
+def _worker_pool(processes):
+    # Set the prefix before spawn. Even an initializer may import helpers
+    # whose timestamp-based bytecode is stale despite matching size and mtime.
+    with TemporaryDirectory() as cache:
+        previous = os.environ.get("PYTHONPYCACHEPREFIX")
+        os.environ["PYTHONPYCACHEPREFIX"] = cache
+        try:
+            with ProcessPoolExecutor(
+                processes, mp_context=multiprocessing.get_context("spawn")
+            ) as pool:
+                yield pool
+        finally:
+            if previous is None:
+                os.environ.pop("PYTHONPYCACHEPREFIX", None)
+            else:
+                os.environ["PYTHONPYCACHEPREFIX"] = previous
 
 
 def _check_one_year(args):
@@ -87,9 +107,14 @@ def _check_one_year(args):
         }.values()
     ]
     covered = {}
-    for effect in result.effects:
-        covered.setdefault(effect.measure, [0, 0])
-        covered[effect.measure][effect.rule_says_unaffected] += 1
+    try:
+        for effect in result.effects:
+            counts = covered.setdefault(effect.measure, [0, 0])
+            counts[effect.rule_says_unaffected] += 1
+    except Exception as exc:
+        # A reporting error makes the year incomplete, but the parent must
+        # still receive every completed disproof and revoke those rules.
+        error = error or repr(exc)
     digests = {id_: current.get(id_) for id_ in covered}
     return year, covered, broken, error, digests
 
@@ -109,7 +134,7 @@ def _smallest_households(found: list, processes: int) -> dict:
     the rules are off: a failure here costs only the shorter answer."""
     smallest = {}
     try:
-        with ProcessPoolExecutor(processes) as pool:
+        with _worker_pool(processes) as pool:
             jobs = {
                 pool.submit(_shrink, (effect, answers)): effect
                 for effect, answers in found
@@ -194,6 +219,10 @@ def recheck(measures, households, seed, processes) -> int:
     if unavailable:
         print(f"No definition to record for: {', '.join(unavailable)}")
         return 2
+    sources = definitions.recheck_sources()
+    if sources is None:
+        print("Cannot verify the source files. No new checks recorded.")
+        return 2
     print(
         f"Checking {', '.join(wanted)}: {len(check.NAMED_HOUSEHOLDS)} named "
         f"and {households} generated households a year, "
@@ -204,10 +233,7 @@ def recheck(measures, households, seed, processes) -> int:
     failures = {}
     unfinished = {}
     mismatched = set()
-    # Each worker must compute its own digests without inheriting the cache.
-    with ProcessPoolExecutor(
-        processes, mp_context=multiprocessing.get_context("spawn")
-    ) as pool:
+    with _worker_pool(processes) as pool:
         years = {
             pool.submit(_check_one_year, (year, households, seed)): year
             for year in POLICY_YEARS
@@ -286,6 +312,9 @@ def recheck(measures, households, seed, processes) -> int:
     blocked = {*failures, *never_applied, *mismatched}
     clean = [id_ for id_ in wanted if id_ not in blocked]
     if clean:
+        if definitions.recheck_sources() != sources:
+            print("Definition source changed. No new checks recorded.")
+            return 1
         path = definitions.record_checked(clean)
         print(f"\nRecorded {', '.join(clean)} in {path}. Commit it.")
     return 1 if blocked else 0

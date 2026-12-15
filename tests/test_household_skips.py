@@ -35,13 +35,16 @@ that has changed since its last check.
 import dataclasses
 import importlib
 import importlib.util
+import io
 import json
 import multiprocessing
 import os
+import py_compile
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import textwrap
 import uuid
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -59,6 +62,7 @@ from uk_budget_data import (
     household_skip_definitions,
     measure_templates,
     reforms,
+    runtime_identity,
 )
 from uk_budget_data.budget_years import POLICY_YEARS
 from uk_budget_data.household_impact import (
@@ -1040,21 +1044,52 @@ def test_the_record_names_rules_and_full_digests():
 
 
 def test_recording_a_check_turns_that_rule_on_and_leaves_the_others(
-    tmp_path, monkeypatch
+    record,
 ):
-    path = _record_at(tmp_path / "pins.json", monkeypatch)
     other = "0" * 64
-    path.write_text(json.dumps({"fuel_duty_rise_deferral": other}))
+    record.write_text(json.dumps({"fuel_duty_rise_deferral": other}))
     clear_definition_cache()
     assert not rule_is_current("machine_games_duty_rise")
-    assert record_checked(["machine_games_duty_rise"]) == path
+    assert record_checked(["machine_games_duty_rise"]) == record
     assert rule_is_current("machine_games_duty_rise")
     assert not rule_is_current("fuel_duty_rise_deferral")
-    written = json.loads(path.read_text())
+    written = json.loads(record.read_text())
     assert written["fuel_duty_rise_deferral"] == other
     assert written["machine_games_duty_rise"] == (
         current_definitions()["machine_games_duty_rise"]
     )
+
+
+def test_rechecking_an_unchanged_record_preserves_the_deploy_commit(
+    tmp_path, monkeypatch
+):
+    # Compare a clean copy with HEAD even when the developer has local edits.
+    root = Path(__file__).parents[1]
+    paths = runtime_identity.DEPLOYED_PATHS
+    archive = subprocess.check_output(
+        ["git", "archive", "HEAD", "--", *paths], cwd=root
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        tree.extractall(tmp_path, filter="data")
+    git_dir = subprocess.check_output(
+        ["git", "rev-parse", "--absolute-git-dir"], cwd=root, text=True
+    )
+    monkeypatch.setenv("GIT_DIR", git_dir.strip())
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    package = tmp_path / "src" / "uk_budget_data"
+    _record_at(package / household_skip_definitions.CHECKED_FILE, monkeypatch)
+    before = set(package.rglob("*"))
+    commit = runtime_identity.checkout_commit(tmp_path)
+    assert commit
+
+    # Even a stale or empty committed record can model an identical rewrite.
+    monkeypatch.setattr(
+        household_skip_definitions, "current_definitions", checked_definitions
+    )
+    record_checked(checked_definitions())
+    assert set(package.rglob("*")) == before
+    assert runtime_identity.checkout_commit(tmp_path) == commit
 
 
 def test_the_statuses_name_every_state(monkeypatch):
@@ -1300,21 +1335,23 @@ def test_a_drawn_household_is_one_the_form_accepts(answers):
     api.HouseholdAnswersRequest(**_as_request(answers))
 
 
+def _side_key(side):
+    # Overlapping parameter writes take effect in the order given.
+    return json.dumps(side, default=str)
+
+
 def _stand_in_engine(monkeypatch, sides, effects, base=40_000.0):
     """Net income is ``base`` plus the effect of whichever measure's own side
     the run is of; the after side gets them all. Returns the sides asked."""
     calls = []
-    singles = {
-        json.dumps(side, sort_keys=True, default=str): id_
-        for id_, side in sides.singles.items()
-    }
-    after = json.dumps(sides.after, sort_keys=True, default=str)
+    singles = {_side_key(side): id_ for id_, side in sides.singles.items()}
+    after = _side_key(sides.after)
 
     def run_scenario(
         people, benunit, household, year, side, axes=None, only=False
     ):
         calls.append(side)
-        key = json.dumps(side, sort_keys=True, default=str)
+        key = _side_key(side)
         net = base
         if key == after:
             net += sum(effects.values())
@@ -1347,10 +1384,9 @@ def _rows(result):
     return {row["id"]: row for row in result["by_policy"]["measures"]}
 
 
-@pytest.mark.slow
-def test_reversing_allowance_writes_matches_independent_runs(monkeypatch):
+def _reversed_allowance_measure():
     writes = {"2027-04-01.2028-03-31": 0, "2027": 12_570}
-    measure = Reform(
+    return Reform(
         id=reforms.PROPERTY_INCOME_RATES_ID,
         name="Test property income",
         baseline_parameter_changes={reforms.PERSONAL_ALLOWANCE: writes},
@@ -1358,6 +1394,33 @@ def test_reversing_allowance_writes_matches_independent_runs(monkeypatch):
             reforms.PERSONAL_ALLOWANCE: dict(reversed(writes.items()))
         },
     )
+
+
+@pytest.mark.usefixtures("state_pension_ages")
+@pytest.mark.parametrize("engine", ["calculator", "check"])
+def test_stand_ins_respect_the_order_of_allowance_writes(engine, monkeypatch):
+    measure = _reversed_allowance_measure()
+    _use_registry(monkeypatch, {measure.id: measure})
+    ids = [measure.id]
+    answers = _answers(age=40, employment_income=50_000, salary_year=2027)
+    if engine == "calculator":
+        sides = household_impact.measure_sides(ids)
+        _stand_in_engine(monkeypatch, sides, {measure.id: 25.0})
+        result = _by_policy(answers, ids, 2027, skip_unaffected=False)
+        assert _rows(result)[measure.id]["change"] == 25
+    else:
+        _engine_that_moves(
+            monkeypatch, measure.id, lambda *_: True, {"one": ids}
+        )
+        check = household_skip_check.check_selection(
+            [answers], 2027, "one", ids
+        )
+        assert check.of(measure.id, 0).change == 1
+
+
+@pytest.mark.slow
+def test_reversing_allowance_writes_matches_independent_runs(monkeypatch):
+    measure = _reversed_allowance_measure()
     _use_registry(monkeypatch, {measure.id: measure})
     answers = _answers(age=40, employment_income=50_000, salary_year=2027)
     assert not provably_unaffected(measure.id, answers, 2027)
@@ -1546,15 +1609,16 @@ def _engine_that_moves(patch, measure, moved, selections=None):
     ``measure``'s own run, in these selections (by default all of them), where
     ``moved(answers, year)`` says, and nowhere else."""
     selections = selections or household_skip_check.selections()
-    own = [
-        household_impact.measure_sides(ids).singles[measure]
+    own = {
+        _side_key(household_impact.measure_sides(ids).singles[measure])
         for ids in selections.values()
         if measure in ids
-    ]
+    }
 
     def net_incomes(households_, year, side):
+        is_own = _side_key(side) in own
         return [
-            40_000.0 + (1.0 if side in own and moved(answers, year) else 0.0)
+            40_000.0 + (1.0 if is_own and moved(answers, year) else 0.0)
             for answers in households_
         ]
 
@@ -1693,6 +1757,7 @@ def verify(monkeypatch):
 @pytest.fixture
 def record(tmp_path, monkeypatch):
     """An empty record of checked digests, the test's own."""
+    monkeypatch.setenv("HOME", str(tmp_path))
     path = _record_at(tmp_path / "pins.json", monkeypatch)
     path.write_text("{}\n")
     clear_definition_cache()
@@ -1786,6 +1851,67 @@ def test_an_overlapping_fuel_recheck_cannot_restore_a_disproved_rule(
     }
 
 
+def _pause_revocation(record, loaded, resume):
+    """Hold the first writer between reading the old record and replacing it."""
+    with pytest.MonkeyPatch.context() as patch:
+        _record_at(record, patch)
+        load = household_skip_definitions._load_checked
+
+        def pause(path):
+            checked = load(path)
+            loaded.set()
+            assert resume.wait(60)
+            return checked
+
+        patch.setattr(household_skip_definitions, "_load_checked", pause)
+        household_skip_definitions.forget_checked(["machine_games_duty_rise"])
+
+
+def test_concurrent_writers_lock_and_replace_the_record(record, monkeypatch):
+    import fcntl
+
+    original = {"machine_games_duty_rise": "a" * 64}
+    fuel = {"fuel_duty_rise_deferral": "b" * 64}
+    record.write_text(json.dumps(original))
+    # The child only updates a file. Inherit the temporary record and avoid
+    # waiting for the simulation engine to import before testing the lock.
+    context = multiprocessing.get_context("fork")
+    loaded, resume = context.Event(), context.Event()
+    writer = context.Process(
+        target=_pause_revocation, args=(record, loaded, resume)
+    )
+    flock = fcntl.flock
+    contended = False
+
+    def observe_lock(lock, operation):
+        nonlocal contended
+        try:
+            flock(lock, operation | fcntl.LOCK_NB)
+        except BlockingIOError:
+            contended = True
+            resume.set()
+            flock(lock, operation)
+            assert json.loads(record.read_text()) == {}
+
+    # A reader opened before either writer must still see the old generation.
+    with record.open() as reader:
+        writer.start()
+        try:
+            assert loaded.wait(60)
+            monkeypatch.setattr(fcntl, "flock", observe_lock)
+            household_skip_definitions._update_checked(fuel)
+        finally:
+            resume.set()
+            writer.join(60)
+            if writer.is_alive():
+                writer.terminate()
+                writer.join()
+        assert writer.exitcode == 0
+        assert contended
+        assert json.load(reader) == original
+        assert json.loads(record.read_text()) == fuel
+
+
 def _install_property_measure(patch, allowance):
     measure = Reform(
         id=reforms.PROPERTY_INCOME_RATES_ID,
@@ -1823,6 +1949,118 @@ def test_a_spawned_worker_must_check_the_parents_definition(
     assert json.loads(record.read_text()) == {}
     assert code == 1
     assert f"Definition mismatch for {measure}" in capsys.readouterr().out
+
+
+def _install_helper_measure(package, patch=None):
+    patch = patch or pytest.MonkeyPatch()
+    patch.setattr(household_skip_definitions, "PACKAGE", package)
+    module = importlib.import_module(f"{package}.measures.measure")
+    measure = Reform(
+        id=reforms.PROPERTY_INCOME_RATES_ID,
+        name="Test property income",
+        simulation_modifier=module.modifier,
+    )
+    patch.setattr(reforms, "_AUTUMN_BUDGET_2026_REFORMS_CACHE", [measure])
+    patch.setattr(reforms, "_REFORM_LOOKUP_CACHE", {measure.id: measure})
+    clear_definition_cache()
+    _engine_that_moves(patch, measure.id, lambda *_: module.modifier(None))
+
+
+def test_spawned_recheck_ignores_stale_helper_bytecode(
+    scratch_package, record, monkeypatch, capsys
+):
+    helper = scratch_package / "helper.py"
+    helper.write_text("VALUE = 0\n")
+    stamp = helper.stat()
+    py_compile.compile(
+        str(helper),
+        doraise=True,
+        invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP,
+    )
+    helper.write_text("VALUE = 1\n")
+    os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    (scratch_package / "measures" / "measure.py").write_text(
+        "from .. import helper\n\ndef modifier(sim):\n    return helper.VALUE\n"
+    )
+    _install_helper_measure(scratch_package.name, monkeypatch)
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    verify = importlib.import_module("verify_household_skips")
+    monkeypatch.setattr(
+        verify,
+        "ProcessPoolExecutor",
+        partial(
+            ProcessPoolExecutor,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_install_helper_measure,
+            initargs=(scratch_package.name,),
+        ),
+    )
+    monkeypatch.setattr(verify, "_smallest_households", lambda *_: {})
+    measure = reforms.PROPERTY_INCOME_RATES_ID
+    code = _recheck(verify, measure)
+    assert json.loads(record.read_text()) == {}
+    assert code == 1
+    assert f"{measure}: the rule is wrong" in capsys.readouterr().out
+
+
+def test_editing_covered_source_during_a_recheck_blocks_recording(
+    verify, scratch_package, record, monkeypatch
+):
+    _install_property_measure(monkeypatch, 0)
+    _engine_that_moves_nothing(monkeypatch)
+    check_year = household_skip_check.check_year
+
+    def edit_after_check(*args, **kwargs):
+        check_year(*args, **kwargs)
+        (scratch_package / "__init__.py").write_text("VALUE = 0\n")
+
+    monkeypatch.setattr(household_skip_check, "check_year", edit_after_check)
+    code = _recheck(verify, reforms.PROPERTY_INCOME_RATES_ID)
+    assert json.loads(record.read_text()) == {}
+    assert code == 1
+
+
+@pytest.mark.parametrize("counting_error", [False, True])
+def test_coverage_cannot_discard_a_disproof(
+    verify, record, monkeypatch, capsys, counting_error
+):
+    measure = "machine_games_duty_rise"
+    record_checked([measure])
+    player = _answers(higher_stake_machine_losses=500)
+    monkeypatch.setattr(
+        household_skip_check,
+        "NAMED_HOUSEHOLDS",
+        {"player": player, "other": _answers()},
+    )
+
+    def predicate(id_, answers, year):
+        if id_ == measure and answers.higher_stake_machine_losses:
+            return True
+        return None
+
+    monkeypatch.setattr(
+        household_skip_check, "rule_says_unaffected", predicate
+    )
+    _engine_that_moves(
+        monkeypatch, measure, lambda answers, _: answers == player
+    )
+    if counting_error:
+        broken = household_skip_check.YearCheck.broken
+
+        def fail_during_count(check):
+            disproofs = broken(check)
+            check.effects = None
+            return disproofs
+
+        monkeypatch.setattr(
+            household_skip_check.YearCheck, "broken", fail_during_count
+        )
+
+    assert _recheck(verify, measure) == 1
+    assert json.loads(record.read_text()) == {}
+    output = capsys.readouterr().out
+    assert f"{measure}: the rule is wrong" in output
+    assert ("didn't finish" in output) == counting_error
 
 
 @pytest.mark.usefixtures("state_pension_ages")
