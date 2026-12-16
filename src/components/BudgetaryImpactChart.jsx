@@ -135,7 +135,7 @@ const CHART_DESCRIPTION =
 // The net line is the selected policies' combined run when one is
 // published (budgetChartData's netFromPackage), else the bars' sum; with
 // the run, how far the two are apart in the years shown
-export function revenueInfo(data) {
+export function revenueInfo(data, pastEvent = false) {
   const fromPackage = data.some((point) => point.netFromPackage);
   const gaps = data
     .filter((point) => point.netFromPackage && Number.isFinite(point.barsSum))
@@ -152,7 +152,7 @@ export function revenueInfo(data) {
         ].filter(Boolean)
       : [
           "Each bar is one policy on its own against current law; the net line adds up the bars.",
-          <>
+          pastEvent ? "So it leaves out interactions between them." : <>
             So it leaves out interactions between them.{" "}
             <MethodLink anchor={METHOD_ANCHORS.limitations}>Policies added up</MethodLink>{" "}explains this.
           </>,
@@ -161,7 +161,10 @@ export function revenueInfo(data) {
   };
 }
 
-function BudgetaryImpactChart({ data, selectedYear, selectedPolicies = [] }) {
+// `pastEvent`: the chart is a past fiscal event's (#107), so no measure is
+// given this Budget's in-force dates (zeroReason) and About this chart
+// links to no Methodology (ChartMoreInfo)
+function BudgetaryImpactChart({ data, selectedYear, selectedPolicies = [], pastEvent = false }) {
   const chartRef = useRef(null);
   const narrow = useNarrowViewport();
   // The measure highlighted from the key (MeasureKey); the others fade
@@ -205,7 +208,7 @@ function BudgetaryImpactChart({ data, selectedYear, selectedPolicies = [] }) {
         .map((key) => bySeriesKey.get(key))
         // Unselected measures are zeros in the data too: only the selection's
         .filter((measure) => measure && selectedPolicies.includes(measure.id))
-        .map((measure) => ({ measure, reason: zeroReason(measure, selectedYear) }))
+        .map((measure) => ({ measure, reason: zeroReason(measure, selectedYear, { pastEvent }) }))
         .filter(({ reason }) => reason.kind === "not_in_force")
         .map(({ measure, reason }) => `${measure.name ?? measure.label}: ${reason.text}`)
     : [];
@@ -414,7 +417,8 @@ function BudgetaryImpactChart({ data, selectedYear, selectedPolicies = [] }) {
       <div className="chart-footer">
         <ChartMoreInfo
           year={selectedYear}
-          info={revenueInfo(data)}
+          info={revenueInfo(data, pastEvent)}
+          pastEvent={pastEvent}
         />
       </div>
     </div>
