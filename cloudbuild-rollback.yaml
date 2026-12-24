@@ -29,10 +29,12 @@ tags: ['uk-budget-api-2026-deploy']
 options:
   logging: CLOUD_LOGGING_ONLY
 
+# Steps on Google's Cloud SDK image run the same fixed build as
+# cloudbuild.yaml's, named by digest, for its python3 (see there).
 steps:
   # One deploy or rollback at a time, in _REGION only (as cloudbuild.yaml).
   - id: exclusive
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -54,7 +56,7 @@ steps:
   # pipeline (its labels name the commit and the build) from a commit on
   # main. It records the image, the commit and the traffic it replaces.
   - id: check-revision
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -108,7 +110,7 @@ steps:
   # names, which pushed the very image the revision runs. Labels alone are
   # only what the revision says about itself.
   - id: provenance
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -177,7 +179,7 @@ steps:
   # A tag only this build uses gives the revision its own URL, with no
   # traffic, for the smoke test.
   - id: tag
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -218,7 +220,7 @@ steps:
   # Main's checker, on plain Python: the revision's own code decides
   # nothing.
   - id: smoke
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
@@ -233,7 +235,7 @@ steps:
   # Move traffic only if no other deploy or rollback is running and
   # traffic is still what this build recorded, then drop the tag.
   - id: promote
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk@sha256:b38f2881552c3054d140c8eeb4ad88bdc0eb4deeeb38507c5dac1403adc3ee64'
     entrypoint: bash
     args:
       - '-c'
