@@ -43,7 +43,7 @@ uv run --no-project --with pandas --with numpy python -I analyse.py
 | Total cost, 2027-28 | £30m | £30.7m |
 | Lost TV licences | under £1m a year from 2028-29 | £0 / £0.76m / £0.89m |
 
-The run reproduces the post to within about 4–6%.
+The figures in this table are within about 2–5% of the post's.
 
 The post's 528,000 households in 2027-28 matches households whose net income rises (562,000 here), not households paying less income tax (655,000). The post's wording says "pay less income tax".
 
@@ -69,8 +69,8 @@ Every count below rests on fewer than 30 survey households.
 1. **The leaver band is narrow.** A claimant leaves Pension Credit only if the PTA lifts their income after tax from just below the minimum guarantee to above it. That band is tens of pounds a year wide. Only taxpayers whose total income is within about £70 of the guarantee qualify: for example £12,860 to £12,932 in 2027-28 for household 5 in the post.
 2. **Few such people are in the survey.** The data holds 16,288 survey households. As a cross-check, Pension Credit recipients who pay income tax and receive under £100 a year of Pension Credit number about 16,000–17,000, from about 20 survey households, so each carries a large weight.
 3. **The guarantee for future years is a projection.** It is £247.28, £255.44 and £260.81 a week (single) here, against £245 in the post's run. DWP hasn't published these rates. A shift of a pound or two a week changes which survey households fall in the band, and the bootstrap doesn't capture that.
-4. **The data holds one take-up draw.** Whether a near-guarantee pensioner claims at all is fixed in the data.
-5. **Each survey household appears as two records** (78,450 records from 16,288 households), so record counts overstate the sample.
+4. **Take-up is drawn in the data.** Whether each record of a near-guarantee pensioner claims is fixed in the file, and we use one version of the file. Records of the same survey household can carry different draws.
+5. **Each survey household appears as about five records on average** (78,450 household records for 16,288 survey households), so record counts overstate the sample.
 
 **Questions:**
 - Does Microcosm under-represent pensioners just above and below the Pension Credit guarantee? Could calibration or imputation thin out this part of the distribution?
