@@ -1010,12 +1010,12 @@ CARD_TEXT_BLOCKS = {
     "components/personal/SingleYearResults.jsx": [
         r"export const SPENDING_MEASURES = \[.*\];"
     ],
-    # The measures the Household calculator always adds and the national
-    # results never carry (the savings rates rise and the cash ISA limit),
-    # which no receipt lists, so the page has to name them; as
-    # measureCatalogue.test.jsx allows
+    # Keep the calculator's three stable ids in their own declarations,
+    # as in measureCatalogue.test.jsx.
     "utils/calculatorOnlyMeasures.js": [
-        r"(?s)export const CALCULATOR_ONLY_MEASURES = \{.*?\n\};"
+        r'(?m)^export const SAVINGS_INCOME_RATES_ID = "savings_income_rates_up";$',
+        r'(?m)^export const CASH_ISA_LIMIT_ID = "cash_isa_limit_kept";$',
+        r'(?m)^export const MACHINE_GAMES_DUTY_ID = "machine_games_duty_rise";$',
     ],
 }
 
