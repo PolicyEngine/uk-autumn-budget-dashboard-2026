@@ -12,6 +12,7 @@ import {
   APPROXIMATE_DOT_COLOUR,
   CATEGORY_COLOURS,
   HATCH_COLOURS,
+  INCOMPLETE_FILL,
   NO_DATA_FILL,
   WITHHELD_PATTERN_ID,
   approximateColourPatternId,
@@ -135,10 +136,13 @@ const GRADIENT_ID = "map-legend-gradient";
  * The legend's entries after the scale, as the page's key: one No data
  * swatch (not published, or too uncertain to place on the scale). Little
  * change is on the scale, at its 0; approximate figures are plain colour.
+ * With `incomplete`, the hatch of the seats whose figure leaves out a
+ * policy (stack.js) too.
  */
-export function legendEntries() {
+export function legendEntries({ incomplete = false } = {}) {
   return [
     { fill: NO_DATA_FILL, label: "No data: not published, or too few survey households" },
+    ...(incomplete ? [{ fill: INCOMPLETE_FILL, label: "Incomplete: leaves out a policy not published there" }] : []),
   ];
 }
 
@@ -164,10 +168,10 @@ export function placeMapLegend(group, { x = LEGEND_INSET, y = LEGEND_INSET } = {
  * was there. The box is as wide as its longest line; placeMapLegend puts
  * it on the map.
  */
-export function drawMapLegend(group, { outcome, extent }) {
+export function drawMapLegend(group, { outcome, extent, incomplete = false }) {
   group.selectAll("*").remove();
   group.attr("class", MAP_LEGEND_CLASS);
-  const entries = legendEntries();
+  const entries = legendEntries({ incomplete });
   const background = group
     .append("rect")
     .attr("rx", 6)

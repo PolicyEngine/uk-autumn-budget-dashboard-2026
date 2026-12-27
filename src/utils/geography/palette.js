@@ -65,15 +65,19 @@ export const approximateColourPatternId = (colour) =>
 export const approximateColourFill = (colour) =>
   `url(#${approximateColourPatternId(colour)})`;
 
-/** The hatch pattern's id: no digits or colons, so url() resolves anywhere. */
-export const WITHHELD_PATTERN_ID = "withheld-hatch";
-export const WITHHELD_FILL = `url(#${WITHHELD_PATTERN_ID})`;
 /**
- * Faded on purpose: thin light-grey lines (1.9:1 on white) on the faintest
- * grey, so the texture reads as "no figure" without drawing the eye.
+ * The hatch: a seat whose stacked figure leaves out a policy withheld there
+ * (#331). It has a figure but no colour, since the policy left out could
+ * make a gain a loss, and it is apart from No data, which has no figure.
+ * The pattern's id: no digits or colons, so url() resolves anywhere. */
+export const WITHHELD_PATTERN_ID = "withheld-hatch";
+export const INCOMPLETE_FILL = `url(#${WITHHELD_PATTERN_ID})`;
+/**
+ * Faded on purpose: thin light-grey lines (1.9:1 on white) on a faint
+ * grey, so the texture reads as "no colour here" without drawing the eye.
  */
 export const HATCH_COLOURS = Object.freeze({
-  background: CHART_COLOURS.rowBand,
+  background: CHART_COLOURS.mutedFill,
   line: CHART_COLOURS.hatchLine,
 });
 

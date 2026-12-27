@@ -6,10 +6,12 @@
  * light grey #E5E7EB at no change, to teal #14B8A6 for a gain, each half
  * interpolated in RGB, symmetric round 0 (always the neutral grey) and
  * clamping at its ends. The domain is fixed in advance, never derived
- * from the published figures (as classify.js's breaks are), and the same
- * for every selection, year and policy: ±0.05% of income, or ±£50 a year
- * (Vahid, 28 October: the stacked effects are a few hundredths of a per
- * cent, so the earlier ±1% left every seat grey).
+ * from the figures on screen (as classify.js's breaks are): each year has
+ * one range, the same for every selection and policy. It is ±0.05% of
+ * income, or ±£50 a year (Vahid, 28 October: the stacked effects are a few
+ * hundredths of a per cent, so the earlier ±1% left every seat grey),
+ * except in 2026-27, when the one-off payment makes changes several times
+ * larger and nearly every seat took the end colour: ±0.3%, or ±£150 (#331).
  */
 
 import * as d3 from "d3";
@@ -28,12 +30,20 @@ export const SCALE_EXTENT = Object.freeze({
   average_change: 50,
 });
 
+/** The years with a fixed extent of their own, by the year they start in. */
+export const SCALE_EXTENT_BY_YEAR = Object.freeze({
+  2026: Object.freeze({ relative_change: 0.003, average_change: 150 }),
+});
+
 // Steps the scale is drawn in: a hundred, too fine to see, and a bounded
 // set of dot textures for the approximate seats.
 const STEPS = 100;
 
-/** The scale's fixed extent for an outcome. */
-export const colourExtent = (outcome) => SCALE_EXTENT[outcome] ?? SCALE_EXTENT.relative_change;
+/** The scale's fixed extent for an outcome in a year. */
+export const colourExtent = (outcome, year) => {
+  const extents = SCALE_EXTENT_BY_YEAR[year] ?? SCALE_EXTENT;
+  return extents[outcome] ?? extents.relative_change;
+};
 
 const lossHalf = d3.interpolateRgb(SCALE_COLOURS.loss, SCALE_COLOURS.neutral);
 const gainHalf = d3.interpolateRgb(SCALE_COLOURS.neutral, SCALE_COLOURS.gain);

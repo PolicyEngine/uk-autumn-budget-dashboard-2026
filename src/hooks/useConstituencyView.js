@@ -71,8 +71,8 @@ export function useConstituencyView({
   });
   // Stacked when no combined run is published and at least one selected
   // policy has constituency rows: every selected policy is a member (one
-  // with no rows counts as zero everywhere, and makes the figures
-  // approximate), named as the page names it
+  // with no rows is left out everywhere, and makes the figures
+  // incomplete), named as the page names it
   const noAreaRun =
     base.kind === "no-package" || (base.kind === "package" && !hasReform(constituency.table, base.reform));
   const stackable =

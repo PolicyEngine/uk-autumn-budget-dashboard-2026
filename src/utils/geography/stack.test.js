@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TOO_FEW_AFFECTED } from "./parse";
 import { indexRows, lookupRow } from "./rows";
 import { classifyRow } from "./classify";
 import { addDecimals, stackDirection, stackReform, stackRow, withStack } from "./stack";
@@ -56,7 +57,7 @@ describe("stackRow", () => {
     expect(stacked.note).toBeNull();
   });
 
-  it("counts a withheld policy as zero and marks the seat approximate, naming it", () => {
+  it("leaves a withheld policy out and marks the seat incomplete with no direction, naming it", () => {
     const stacked = stackRow(
       [
         { name: "A", row: row("a", "30", "20", "40") },
@@ -64,8 +65,25 @@ describe("stackRow", () => {
       ],
       where,
     );
-    expect(stacked).toMatchObject({ value: "30", lo: "20", hi: "40", direction: "gain", tier: "approximate" });
-    expect(stacked.note).toBe("Approximate: B not published here, counted as zero");
+    expect(stacked).toMatchObject({ value: "30", lo: "20", hi: "40", direction: "", tier: "incomplete" });
+    expect(stacked.cells).toMatchObject({ value: "30", direction: "", tier: "incomplete", reason: "policy_not_published" });
+    expect(stacked.note).toBe("Incomplete: leaves out B, not published here");
+  });
+
+  it("leaves nothing out where the file publishes a zero the page shows as no data", () => {
+    const zero = { ...row("b", "", "", "", "withheld"), reason: TOO_FEW_AFFECTED };
+    const a = { name: "A", row: row("a", "30", "20", "40") };
+    expect(stackRow([a, { name: "B", row: zero }], where)).toMatchObject({
+      value: "30",
+      direction: "gain",
+      tier: "approximate",
+      note: "Approximate: too few survey households affected by B, counted as zero",
+    });
+    // Beside a withheld policy, the note names only the one left out
+    expect(stackRow([a, { name: "B", row: zero }, { name: "C", row: row("c", "", "", "", "withheld") }], where)).toMatchObject({
+      tier: "incomplete",
+      note: "Incomplete: leaves out C, not published here",
+    });
   });
 
   it("is approximate when a policy's own figure is", () => {
@@ -118,19 +136,19 @@ describe("withStack", () => {
     });
     expect(lookupRow(stacked, { areaCode: "E14000002", reform, year: 2027, outcome: "average_change" })).toMatchObject({
       value: "1",
-      tier: "approximate",
-      direction: "too_close_to_call",
+      tier: "incomplete",
+      direction: "",
     });
     // The published rows are kept as they are
     expect(lookupRow(stacked, { areaCode: "E14000001", reform: "a", year: 2027, outcome: "average_change" }).value).toBe("30");
   });
 
-  it("counts a policy with no rows at all as zero, so every seat is approximate", () => {
+  it("leaves out a policy with no rows at all, so every seat is incomplete", () => {
     const stacked = withStack(table, [...members, { id: "c", name: "C" }]);
     const reform = stackReform(["a", "b", "c"]);
     const seat = lookupRow(stacked, { areaCode: "E14000001", reform, year: 2027, outcome: "average_change" });
-    expect(seat).toMatchObject({ value: "20", tier: "approximate" });
-    expect(seat.note).toBe("Approximate: C not published here, counted as zero");
+    expect(seat).toMatchObject({ value: "20", tier: "incomplete" });
+    expect(seat.note).toBe("Incomplete: leaves out C, not published here");
   });
 
   it("leaves a single policy's table alone", () => {

@@ -43,6 +43,7 @@ import {
 } from "../utils/geography/legend";
 import {
   DIRECTION_TEXT_COLOURS,
+  INCOMPLETE_FILL,
   NO_DATA_FILL,
 } from "../utils/geography/palette";
 import {
@@ -71,7 +72,7 @@ import {
 } from "../utils/geography/view";
 import { fiscalYearLabel } from "../utils/publication/format";
 import "./ConstituencyMap.css";
-import { STACK_APPROXIMATE_NOTE } from "../utils/geography/stack";
+import { STACK_APPROXIMATE_NOTE, STACK_INCOMPLETE_NOTE } from "../utils/geography/stack";
 import { DEFAULT_DISPLAY_YEAR } from "../utils/displayYears";
 import { CHART_COLOURS } from "../utils/chartTheme";
 import { FloatingTooltip } from "./FloatingTooltip";
@@ -126,13 +127,16 @@ function usePanelParam() {
 /** CSV text of every constituency's published row for a reform and year. */
 function constituencyCsvText(table, { reform, year, yearLabel, packageChoice, label, names }) {
   if (!reform || !table) return null;
+  const rows = rowsFor(table, { reform, year });
+  const incomplete = rows.some((row) => row.tier === "incomplete");
   const measures = packageChoice ? `${label}: ${names.join("; ")}` : label;
-  return buildCsv(rowsFor(table, { reform, year }), [
+  return buildCsv(rows, [
     ["Generated", formatGenerated(new Date())],
     [packageChoice ? "Policies" : "Policy", measures],
     ["Reform", reform],
     ["Year", yearLabel],
     ["Units", EXPORT_UNITS],
+    ...(incomplete ? [["Tier", STACK_INCOMPLETE_NOTE]] : []),
     ["Source", "PolicyEngine UK Autumn Budget 2026 dashboard"],
   ]);
 }
@@ -146,7 +150,8 @@ export const STACK_ABOUT =
   "When you select several policies, each constituency's figure is the sum of each policy's own effect, " +
   "so it leaves out interactions between policies (nationally they come to under £1m a year). " +
   "Its 90% interval adds up the policies' own intervals, so it is wider than a combined estimate's would be. " +
-  "A figure a policy withholds for confidentiality counts as zero, and the constituency's figure is then approximate.";
+  "Where we do not publish one of the policies, to protect confidentiality, the figure leaves it out and is incomplete: " +
+  "the map hatches the constituency instead of colouring it, and we count it as neither a gain nor a loss.";
 
 /** The exported map's description: what it shows, and how to read it. */
 const exportDescription = (label, outcome, stacked = false) =>
@@ -319,8 +324,13 @@ export function seatGeometry(features, mode) {
 // colour; the card and About this chart say so, with no chip.
 export const NO_DATA_KEY = "no-data";
 export const NO_DATA_DETAIL = "No data: not published, or too few survey households to estimate";
+// A second entry, the hatch, shows only while some seat's sum of several
+// policies leaves one out (stack.js; #331).
+export const INCOMPLETE_KEY = "kind:incomplete";
+export const INCOMPLETE_DETAIL = "Incomplete: the figure leaves out a policy we do not publish there";
 const STATUS_ENTRIES = [
   { key: NO_DATA_KEY, label: "No data", detail: NO_DATA_DETAIL, fill: NO_DATA_FILL },
+  { key: INCOMPLETE_KEY, label: "Incomplete", detail: INCOMPLETE_DETAIL, fill: INCOMPLETE_FILL, onlyIfAny: true },
 ];
 
 /** Whether a seat's state matches a key entry (NO_DATA_KEY, "cat:small_gain", "kind:approximate"). */
@@ -372,14 +382,16 @@ const seatCount = (n) => `${n.toLocaleString("en-GB")} ${n === 1 ? "seat" : "sea
 /**
  * The map's key: a smooth gradient from a loss (amber) through no change
  * (light grey) to a gain (teal), labelled at its two ends and 0, and
- * one compact No data chip. Beside the map (`placement` "side") the
+ * one compact No data chip, with an Incomplete one beside it while a seat's
+ * figure leaves out a policy. Beside the map (`placement` "side") the
  * gradient stands upright, gain at the top, with a tick at each label, and
  * the chip is under it; on a phone ("below") it is the horizontal row
  * under the map. Hovering or focusing the chip highlights the seats it
  * covers (`onHighlight`) and gives their number beside the chip, out of
  * the flow, so hovering never moves anything.
  */
-function MapKey({ outcome, extent, counts, highlight, onHighlight, placement = "below" }) {
+function MapKey({ outcome, extent, yearLabel, counts, highlight, onHighlight, placement = "below" }) {
+  const entries = STATUS_ENTRIES.filter((entry) => !entry.onlyIfAny || counts[entry.key] > 0);
   const [low, zero, high] = scaleLabels(outcome, extent);
   const title = `Change in household net income, ${OUTCOME_LABELS[outcome]}`;
   const lastSpace = title.lastIndexOf(" ");
@@ -422,7 +434,9 @@ function MapKey({ outcome, extent, counts, highlight, onHighlight, placement = "
               label="How to read the key"
               content={
                 `Amber is a loss, light grey little or no change and teal a gain, on one scale from ${low} to ${high} ` +
-                "for every policy and year (larger changes take the end colours). No data: not published, or too few survey households to estimate. " +
+                `for every policy in ${yearLabel} (larger changes take the end colours; 2026-27 has a wider scale than later years). ` +
+                "No data: not published, or too few survey households to estimate. " +
+                (counts[INCOMPLETE_KEY] > 0 ? `${INCOMPLETE_DETAIL}. ` : "") +
                 "About this chart says more."
               }
             />
@@ -443,7 +457,7 @@ function MapKey({ outcome, extent, counts, highlight, onHighlight, placement = "
         </div>
       </div>
       <div className="map-key-statuses">
-        {STATUS_ENTRIES.map((entry) => (
+        {entries.map((entry) => (
           <button
             key={entry.key}
             className={`map-key-item${highlight === entry.key ? " is-active" : ""}`}
@@ -558,7 +572,8 @@ const CARD_GAP = 10;
  * Constituency results as the disclosure layer published them, for one
  * measure or the whole package, one outcome and one year; for several
  * policies with no combined run, the sum of their own rows (stack.js).
- * Seats are coloured on the scale (approximate ones too), and drawn as no
+ * Seats are coloured on the scale (approximate ones too), hatched when
+ * their sum leaves out a policy, and drawn as no
  * data when withheld, too uncertain to place on the scale, or with no
  * row. It draws only on a
  * release that says it routes results by area: on one that routes none it
@@ -689,9 +704,9 @@ export default function ConstituencyMap({
     [features, constituencyTable, reform, selectedYear, outcome],
   );
 
-  // The colour scale's half-width: fixed in advance, the same for every
-  // selection, year and policy (scale.js)
-  const colourDomain = colourExtent(outcome);
+  // The colour scale's half-width: fixed in advance for the year, the same
+  // for every selection and policy (scale.js)
+  const colourDomain = colourExtent(outcome, selectedYear);
 
   // The Table view: every seat's figures for the reform and year, ranked
   // by the outcome the map shows.
@@ -857,7 +872,11 @@ export default function ConstituencyMap({
       }
     });
     applyStrokes();
-    drawMapLegend(map.svg.select(`g.${MAP_LEGEND_CLASS}`), { outcome, extent });
+    drawMapLegend(map.svg.select(`g.${MAP_LEGEND_CLASS}`), {
+      outcome,
+      extent,
+      incomplete: [...states.values()].some((state) => state.kind === "incomplete"),
+    });
     seats
       .on("click", (event, feature) => {
         event.stopPropagation();
@@ -1276,6 +1295,7 @@ export default function ConstituencyMap({
               placement={legendPlace}
               outcome={outcome}
               extent={colourDomain}
+              yearLabel={yearLabel}
               counts={counts}
               highlight={keyHighlight}
               onHighlight={setKeyHighlight}

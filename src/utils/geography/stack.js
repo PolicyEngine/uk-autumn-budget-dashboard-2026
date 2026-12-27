@@ -6,9 +6,14 @@
  * - value, lo and hi are each summed. Summing interval bounds gives a
  *   wider interval than the combined run's would be: conservative.
  * - A policy whose cell is withheld (disclosure control, too few survey
- *   households), or that has no row for the seat, counts as zero, and the
- *   seat's stacked figure is approximate. So is it when any policy's own
- *   figure is approximate.
+ *   households), or that has no row for the seat, is left out of the sum,
+ *   and the seat's stacked figure is incomplete: it has no direction, since
+ *   the policy left out could change it, so the map gives it no colour on
+ *   the scale and the page counts it as neither a gain nor a loss (#331).
+ * - A policy the file publishes as exactly zero in the seat, which the page
+ *   shows as no data (parse.js's hideUninformativeZeros), leaves nothing
+ *   out: the figure is approximate, as it is when any policy's own figure
+ *   is.
  * - A seat where every policy is withheld or has no row has no figure.
  * - Interactions between policies are not included (nationally under £1m
  *   a year).
@@ -19,6 +24,7 @@
  */
 
 import { parseDecimal } from "./decimal";
+import { TOO_FEW_AFFECTED } from "./parse";
 import { indexRows } from "./rows";
 
 /** The stacked figure's reform id for a set of policies, in their order. */
@@ -29,12 +35,20 @@ export const isStackReform = (reform) => typeof reform === "string" && reform.st
 
 /** The table's note on approximate stacked figures. */
 export const STACK_APPROXIMATE_NOTE =
-  "Approximate: a policy has no published figure here (it counts as zero) or its figure rests on fewer than 30 survey households.";
+  "Approximate: a policy's figure here rests on fewer than 30 survey households, or on none it affects (it counts as zero).";
+
+/** The table's and downloads' note on incomplete stacked figures. */
+export const STACK_INCOMPLETE_NOTE =
+  "Incomplete: the figure leaves out a selected policy we do not publish there, so it has no rank and is not a gain or a loss.";
+
+/** The card's note for a stacked figure that leaves policies out. */
+export const stackIncompleteNote = (leftOut) =>
+  `Incomplete: leaves out ${leftOut.join(", ")}, not published here`;
 
 /** The card's note for a stacked figure that is approximate. */
 export const stackApproximateNote = (withheld) =>
   withheld.length > 0
-    ? `Approximate: ${withheld.join(", ")} not published here, counted as zero`
+    ? `Approximate: too few survey households affected by ${withheld.join(", ")}, counted as zero`
     : "Approximate: a policy's figure here rests on fewer than 30 survey households";
 
 /** The exact sum of published decimal strings, as a plain decimal. */
@@ -84,8 +98,13 @@ export function stackRow(parts, { reform, areaCode, year, outcome }) {
   if (present.length === 0) return null;
   const areaName = present[0].row.areaName;
   const published = present.filter((part) => part.row.tier !== "withheld");
-  // Not published (or no row): counted as zero, and named in the note
+  // Shown with no figure of its own, for any reason: named in the note
   const withheld = parts.filter((part) => !part.row || part.row.tier === "withheld").map((part) => part.name);
+  // Of those, the ones the file gives no figure for: the sum leaves them
+  // out. The rest it publishes as exactly zero (hideUninformativeZeros)
+  const leftOut = parts
+    .filter((part) => !part.row || (part.row.tier === "withheld" && part.row.reason !== TOO_FEW_AFFECTED))
+    .map((part) => part.name);
   const base = { level: "constituency", areaCode, areaName, reform, year, outcome };
   if (published.length === 0) {
     const cells = {
@@ -101,10 +120,11 @@ export function stackRow(parts, { reform, areaCode, year, outcome }) {
   }
   const sum = (field) => addDecimals(published.map((part) => part.row[field]));
   const figures = { value: sum("value"), lo: sum("lo"), hi: sum("hi") };
-  const direction = stackDirection(figures);
+  const incomplete = leftOut.length > 0;
+  const direction = incomplete ? "" : stackDirection(figures);
   const approximate = withheld.length > 0 || published.some((part) => part.row.tier === "approximate");
-  const tier = approximate ? "approximate" : "reported";
-  const reason = approximate ? "thin_support" : "";
+  const tier = incomplete ? "incomplete" : approximate ? "approximate" : "reported";
+  const reason = incomplete ? "policy_not_published" : approximate ? "thin_support" : "";
   const cells = {
     level: "constituency", area_code: areaCode, area_name: areaName, reform, year: String(year), outcome,
     ...figures, direction, tier, reason, support_band: "", noise: "False", estimator: "sum_of_policies",
@@ -121,14 +141,14 @@ export function stackRow(parts, { reform, areaCode, year, outcome }) {
     estimator: "sum_of_policies",
     stacked: true,
     withheldPolicies: withheld,
-    note: approximate ? stackApproximateNote(withheld) : null,
+    note: incomplete ? stackIncompleteNote(leftOut) : approximate ? stackApproximateNote(withheld) : null,
   });
 }
 
 /**
  * The constituency table with the stacked rows of `members` added under
  * `stackReform(members)`, for every seat, year and outcome any member
- * publishes. Members with no rows at all count as zero everywhere.
+ * publishes. Members with no rows at all leave every seat incomplete.
  *
  * @param {Object} table - The parsed constituency table.
  * @param {Array<{id: string, name: string}>} members - The selected

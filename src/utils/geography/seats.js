@@ -6,6 +6,9 @@
  *
  * - `reported` or `approximate`: the row's colour, solid when reported and
  *   plain either way (the card says when it is approximate);
+ * - `incomplete`: a sum of several policies that leaves one out, because it
+ *   is not published there (stack.js): hatched, with no colour, and counted
+ *   as neither a gain nor a loss (#331). The card gives the partial figure;
  * - `withheld`: drawn as No data, with no figure;
  * - `no-data`: no row at all, drawn as such and never given a value.
  *
@@ -19,9 +22,11 @@ import { absDecimal, compareDecimal } from "./decimal";
 import { formatFigure, formatInterval } from "./format";
 import {
   CATEGORY_COLOURS,
+  INCOMPLETE_FILL,
   NO_DATA_FILL,
   NO_DATA_STROKE,
 } from "./palette";
+import { TOO_FEW_AFFECTED } from "./parse";
 import { regionForBoundary } from "./regions";
 import { lookupRow } from "./rows";
 import { CHART_COLOURS } from "../chartTheme";
@@ -39,6 +44,10 @@ function stateOf(row) {
   if (!row) return Object.freeze({ kind: "no-data", row: null, category: null });
   if (row.tier === "withheld") {
     return Object.freeze({ kind: "withheld", row, category: null });
+  }
+  // No category: how large the change is depends on the policy left out
+  if (row.tier === "incomplete") {
+    return Object.freeze({ kind: "incomplete", row, category: null });
   }
   return Object.freeze({ kind: row.tier, row, category: classifyRow(row) });
 }
@@ -92,7 +101,8 @@ const LITTLE_CHANGE_SHARE = 0.1;
  * range when every seat with a figure moves one way. Seats the map draws as
  * No data (not published, no row, too uncertain) are counted as "no data",
  * as the key names them, never explained (the key says why) and never
- * counted as a gain or loss. Little change is said only when it covers a
+ * counted as a gain or loss. Seats whose figure leaves out a policy
+ * (`incomplete`) are counted apart, as the key does. Little change is said only when it covers a
  * tenth of the seats or more. Null with no rows.
  *
  * @param {Map<string, {kind: string, row: Object|null}>|null} states - seatStates
@@ -133,6 +143,7 @@ function sentenceBody(states, { outcome, yearLabel, several }) {
       state?.row &&
       state.kind !== "no-data" &&
       state.kind !== "withheld" &&
+      state.kind !== "incomplete" &&
       !(state.category === TOO_UNCERTAIN && state.row.direction !== "too_close_to_call"),
   );
   const directionOf = (row) => {
@@ -143,12 +154,18 @@ function sentenceBody(states, { outcome, yearLabel, several }) {
   };
   const close = shown.filter((state) => directionOf(state.row) === "close").length;
   const placed = shown.map((state) => state.row).filter((row) => directionOf(row) !== "close");
-  const noData = all.length - shown.length;
+  const incomplete = all.filter((state) => state?.kind === "incomplete").length;
+  const noData = all.length - shown.length - incomplete;
   const gains = placed.filter((row) => directionOf(row) === "gain");
   const losses = placed.filter((row) => directionOf(row) === "loss");
   const flat = placed.length - gains.length - losses.length;
   // "; 71 have no data": the noun is said once, on the first count
-  const noDataPart = noData > 0 ? `, and ${noData.toLocaleString("en-GB")} ${noData === 1 ? "has" : "have"} too few survey households to show` : "";
+  const noDataText = noData > 0 ? `${noData.toLocaleString("en-GB")} ${noData === 1 ? "has" : "have"} too few survey households to show` : "";
+  const incompleteText = incomplete > 0 ? `${incomplete.toLocaleString("en-GB")} ${incomplete === 1 ? "leaves" : "leave"} out a policy we do not publish there` : "";
+  if (shown.length === 0 && incomplete > 0) {
+    return `No constituency has a complete figure in ${yearLabel}: ${[incompleteText, noDataText].filter(Boolean).join(", and ")}.`;
+  }
+  const noDataPart = noDataText && incompleteText ? `, ${noDataText}, and ${incompleteText}` : noDataText || incompleteText ? `, and ${noDataText || incompleteText}` : "";
   const closePart = close > 0 ? `, ${close.toLocaleString("en-GB")} too close to call` : "";
   const oneWay = flat === 0 && close === 0 && (gains.length === 0 || losses.length === 0);
   if (oneWay) {
@@ -156,12 +173,14 @@ function sentenceBody(states, { outcome, yearLabel, several }) {
     const sorted = [...moving].sort((a, b) => compareDecimal(absDecimal(a.value), absDecimal(b.value)));
     const [least, most] = [sorted[0], sorted[sorted.length - 1]];
     const size = (row) => formatFigure(outcome, row.value.replace(/^-/, ""), { signed: false });
-    const every = noData > 0 ? `all ${seatsWord(placed.length)} with data` : `all ${seatsWord(placed.length)}`;
+    const every = incomplete > 0
+      ? `${placed.length === 1 ? "the" : "all"} ${seatsWord(placed.length)} with a complete figure`
+      : noData > 0 ? `all ${seatsWord(placed.length)} with data` : `all ${seatsWord(placed.length)}`;
     const range =
       moving.length > 1 && compareDecimal(least.value, most.value) !== 0
         ? `, from ${size(least)}${OUTCOME_UNIT[outcome]} in ${least.areaName} to ${size(most)} in ${most.areaName}`
         : `, by ${size(most)}${OUTCOME_UNIT[outcome]}`;
-    return `Households ${gains.length > 0 ? "gain" : "lose"} on average in ${every}${range}.`;
+    return `Households ${gains.length > 0 ? "gain" : "lose"} on average in ${every}${range}${incomplete > 0 ? `; ${[incompleteText, noDataText].filter(Boolean).join(", and ")}` : ""}.`;
   }
   const sayFlat = flat > 0 && (flat >= LITTLE_CHANGE_SHARE * all.length || (gains.length === 0 && losses.length === 0));
   // The larger count first: "lose on average in 103 … and gain in 1"
@@ -210,10 +229,11 @@ const NO_DATA_STYLE = Object.freeze({
  * drawn as No data (drawnAsNoData) is blank and outlined. With `colourOf`
  * (a value to a #rrggbb colour, the map's continuous scale) a seat takes
  * its figure's colour, approximate or not. Without it, its category's
- * colour.
+ * colour. An incomplete seat is hatched either way.
  */
 export function seatStyle(state, colourOf) {
   if (drawnAsNoData(state)) return { ...NO_DATA_STYLE };
+  if (state.kind === "incomplete") return { fill: INCOMPLETE_FILL, fillOpacity: 1, ...PLAIN_STROKE };
   const colour = () => (colourOf ? colourOf(state.row?.value) : null);
   switch (state.kind) {
     // Approximate: plain colour, as a reported figure (Vahid, 28
@@ -231,7 +251,7 @@ export function seatSummary(state) {
   if (!state || state.kind === "no-data") return "No data";
   if (state.kind === "withheld") return "Not published";
   const summary = formatFigure(state.row.outcome, state.row.value);
-  return state.kind === "approximate" ? `${summary} (approximate)` : summary;
+  return state.kind === "approximate" || state.kind === "incomplete" ? `${summary} (${state.kind})` : summary;
 }
 
 /**
@@ -247,6 +267,14 @@ export const UNCERTAIN_SEAT_NOTE = "No data on the map: too uncertain to place o
 export const WITHHELD_MEASURE_NOTE = "Not published";
 export const WITHHELD_MEASURE_TITLE =
   "We do not publish a figure for this constituency, to protect survey respondents' confidentiality.";
+
+/**
+ * The row for a measure the file gives an exact zero here, shown as no data
+ * (parse.js's hideUninformativeZeros): nothing is withheld, so the figure
+ * does not leave it out (stack.js).
+ */
+export const TOO_FEW_MEASURE_NOTE = "No data";
+export const TOO_FEW_MEASURE_TITLE = "Too few survey households here are affected to show a figure.";
 
 /** The By policy heading: the package's parts, or the other selected measures. */
 export const PACKAGE_PARTS_HEADING = "Of which";
@@ -267,7 +295,11 @@ export const APPROXIMATE_SEAT_NOTE = "Approximate: it rests on fewer than 30 sur
 export function disclosureNote(row) {
   if (!row || row.tier === "withheld") return null;
   const interval = `90% interval ${formatInterval(row.outcome, row.lo, row.hi)}`;
-  // A stacked figure says why it is approximate (stack.js)
+  // A stacked figure says what it leaves out, or why it is approximate
+  // (stack.js); the interval of an incomplete one is of the policies it has
+  if (row.tier === "incomplete") {
+    return `${row.note}; 90% interval of the rest ${formatInterval(row.outcome, row.lo, row.hi)}`;
+  }
   if (row.tier === "approximate") return `${row.note ?? APPROXIMATE_SEAT_NOTE}; ${interval}`;
   if (row.direction === "too_close_to_call") return interval;
   return null;
@@ -288,7 +320,8 @@ function figureOf(row) {
   return {
     text: formatFigure(row.outcome, row.value),
     direction: row.direction,
-    sign: signOf(row.value, row.outcome),
+    // An incomplete figure is not a gain or a loss, so it takes neither colour
+    sign: row.tier === "incomplete" ? "zero" : signOf(row.value, row.outcome),
   };
 }
 
@@ -370,8 +403,8 @@ export function seatCard({ feature, state, table, regional, reform, year, outcom
         ? {
             id: measure.id,
             name: measure.name,
-            text: WITHHELD_MEASURE_NOTE,
-            title: WITHHELD_MEASURE_TITLE,
+            text: row.reason === TOO_FEW_AFFECTED ? TOO_FEW_MEASURE_NOTE : WITHHELD_MEASURE_NOTE,
+            title: row.reason === TOO_FEW_AFFECTED ? TOO_FEW_MEASURE_TITLE : WITHHELD_MEASURE_TITLE,
             direction: null,
             sign: null,
             value: null,

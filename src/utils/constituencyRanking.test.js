@@ -688,3 +688,15 @@ describe("ranking invariants (property-based)", () => {
     );
   });
 });
+
+it("gives no rank to a seat whose sum leaves out a policy, but lists its partial figure", () => {
+  const seat = (code, value, tier) => ({
+    constituency_code: code, constituency_name: code, region: "", country: "",
+    average_gain: value, relative_change: value / 1000,
+    rows: { average_change: published(value, tier), relative_change: published(value / 1000, tier) },
+  });
+  const entries = [seat("A", 50, "incomplete"), seat("B", 20), seat("C", 10)];
+  expect(rankConstituencies(entries, "gbp").map((e) => [e.constituency_code, e.rank])).toEqual([["B", 1], ["C", 2]]);
+  const csv = buildRankingCsv(entries, { metric: "gbp", year: 2028, yearLabel: "2028-29", measures: ["M"] });
+  expect(csv.trim().split("\n").at(-1)).toMatch(/^,,A,A,,,50,49,51,incomplete,/);
+});
