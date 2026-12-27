@@ -6,19 +6,29 @@
 
 const MINUS = "−";
 const isValue = (value) => typeof value === "number" && Number.isFinite(value);
-const roundTo = (value, decimals) => Math.round(value * 10 ** decimals) / 10 ** decimals;
+function roundMagnitude(value, scale) {
+  const scaled = value * scale;
+  if (Number.isInteger(scaled)) return scaled / scale;
+  const lower = Math.floor(scaled);
+  // Compare in £bn to avoid moving the amount across the midpoint when scaling.
+  return (value >= (lower + 0.5) / scale ? lower + 1 : lower) / scale;
+}
 
 /**
  * The amount as shown, in £bn: to the nearest £5m under £1bn (to the
  * nearest £1m where that would be nothing for an amount that is not
- * zero), else to `decimals` of a £bn. Null without a value.
+ * zero), else to `decimals` of a £bn. Halfway amounts round away from zero.
+ * Null without a value.
  */
 export function shownBn(value, decimals = 1) {
   if (!isValue(value)) return null;
-  if (value === 0) return 0;
-  const fives = Math.round(value * 200) / 200;
-  if (Math.abs(fives) < 1) return fives !== 0 ? fives : Math.round(value * 1000) / 1000;
-  return roundTo(value, decimals);
+  const abs = Math.abs(value);
+  const fives = roundMagnitude(abs, 200);
+  const rounded = fives < 1
+    ? fives || roundMagnitude(abs, 1000)
+    : roundMagnitude(abs, 10 ** decimals);
+  if (rounded === 0) return 0;
+  return value < 0 ? -rounded : rounded;
 }
 
 function words(rounded, decimals, sign) {
@@ -36,10 +46,11 @@ export function formatBnOrM(value, decimals = 1) {
   return words(rounded, decimals, rounded < 0 ? MINUS : "");
 }
 
-/** A difference of two shown amounts, always signed: +£25m / −£0.3bn / £0. "—" without a value. */
+/** A difference of two shown amounts, always signed: +£25m / −£300m / £0. "—" without a value. */
 export function formatSignedBnOrM(value, decimals = 1) {
   if (!isValue(value)) return "—";
   // Already a difference of shown amounts: only float noise to clear
-  const rounded = Math.abs(value) < 1 ? Math.round(value * 1000) / 1000 : roundTo(value, decimals);
-  return words(rounded, decimals, rounded < 0 ? MINUS : "+");
+  const abs = Math.abs(value);
+  const rounded = roundMagnitude(abs, abs < 1 ? 1000 : 10 ** decimals);
+  return words(rounded, decimals, value < 0 ? MINUS : "+");
 }
