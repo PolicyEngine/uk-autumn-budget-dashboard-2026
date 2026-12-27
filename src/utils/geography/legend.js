@@ -23,7 +23,7 @@ import { CHART_COLOURS } from "../chartTheme";
 
 const FONT = "system-ui, -apple-system, sans-serif";
 const HATCH_SIZE = 5;
-const HATCH_STROKE_WIDTH = 1;
+const HATCH_STROKE_WIDTH = 0.7;
 const DOT_SIZE = 4;
 
 /** The legend's class, so exports and tests can find it. */

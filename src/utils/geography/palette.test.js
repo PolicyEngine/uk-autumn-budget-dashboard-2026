@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORY_COLOURS, NO_DATA_FILL, NO_DATA_STROKE, UNCERTAIN_FILL } from "./palette";
+import { CATEGORY_COLOURS, HATCH_COLOURS, NO_DATA_FILL, NO_DATA_STROKE, UNCERTAIN_FILL } from "./palette";
 import { SCALE_COLOURS, scaleColour } from "./scale";
 import { CHART_COLOURS } from "../chartTheme";
 import { TOO_UNCERTAIN } from "./classify";
@@ -40,5 +40,23 @@ describe("No data on the map (Vahid, 28 October)", () => {
     expect(deltaE(NO_DATA_FILL, CHART_COLOURS.surface)).toBeGreaterThan(4);
     // The same thin white border as every other seat
     expect(NO_DATA_STROKE).toBe(CHART_COLOURS.surface);
+  });
+});
+
+describe("the hatch of a seat whose sum leaves out a policy", () => {
+  // Relative luminance from CIELAB lightness, and WCAG's contrast ratio
+  const luminance = (hex) => {
+    const l = lab(hex)[0];
+    return l > 8 ? ((l + 16) / 116) ** 3 : l / 903.3;
+  };
+  const contrast = (a, b) => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (light + 0.05) / (dark + 0.05);
+  };
+
+  it("has lines at 3:1 or more on its own ground, on No data's and on the card", () => {
+    for (const ground of [HATCH_COLOURS.background, NO_DATA_FILL, CHART_COLOURS.surface]) {
+      expect(contrast(HATCH_COLOURS.line, ground)).toBeGreaterThanOrEqual(3);
+    }
   });
 });

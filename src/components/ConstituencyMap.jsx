@@ -976,7 +976,9 @@ export default function ConstituencyMap({
           outcome,
           measures: cardMeasures,
           label: several
-            ? `${choice.all ? "All policies" : "Selected policies"}${stacked ? ", the sum of each policy's effect" : ""}`
+            ? `${choice.all ? "All policies" : "Selected policies"}${
+                states.get(code)?.kind === "incomplete" ? ", without those not published here" : stacked ? ", the sum of each policy's effect" : ""
+              }`
             : null,
         })
       : null;

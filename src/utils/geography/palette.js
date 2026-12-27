@@ -73,12 +73,13 @@ export const approximateColourFill = (colour) =>
 export const WITHHELD_PATTERN_ID = "withheld-hatch";
 export const INCOMPLETE_FILL = `url(#${WITHHELD_PATTERN_ID})`;
 /**
- * Faded on purpose: thin light-grey lines (1.9:1 on white) on a faint
- * grey, so the texture reads as "no colour here" without drawing the eye.
+ * Thin lines of the axis ticks' grey, 4.4:1 on their own faint ground and on
+ * No data's, so the two can be told apart (3:1 is the floor for a graphic,
+ * WCAG 1.4.11; palette.test.js).
  */
 export const HATCH_COLOURS = Object.freeze({
   background: CHART_COLOURS.mutedFill,
-  line: CHART_COLOURS.hatchLine,
+  line: CHART_COLOURS.tick,
 });
 
 /**
