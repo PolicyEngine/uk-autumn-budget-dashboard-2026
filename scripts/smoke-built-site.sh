@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Check that a served build of the dashboard answers the page, each of its
-# four tabs, Young people sub-tab, required independent data files and the
-# images and fonts the page links with HTTP 200.
+# Check that the built dashboard serves the page, its tab URLs, required
+# independent data files, and linked images and fonts with HTTP 200.
 #
 # The vitest smoke (src/tabsSmoke.test.jsx) renders each tab on these files
 # in jsdom; this checks the built site actually serves them, under the base
@@ -25,6 +24,7 @@ read -r -a EXTRA <<<"${SMOKE_CURL_ARGS:-}"
 # each tab on the verified publication fixture.
 DATA_FILES=(
   living_standards_outlook.json
+  obr_forecast_vintages.json
   uk_constituencies_2024.geojson
 )
 # Results by area, once published: the build ships whichever of them
@@ -36,7 +36,7 @@ for file in regional.csv constituency.csv area_provenance.json; do
     DATA_FILES+=("$file")
   fi
 done
-TABS=("" "?tab=personal" "?tab=young" "?tab=living" "?tab=methodology")
+TABS=("" "?tab=personal" "?tab=young" "?tab=living" "?tab=outlook&sub=vintages" "?tab=methodology")
 
 failures=0
 status() {
@@ -110,4 +110,4 @@ if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed."
   exit 1
 fi
-echo "The page, its five tabs, ${#DATA_FILES[@]} data files and $media images and fonts answer 200."
+echo "The page, ${#TABS[@]} routes, ${#DATA_FILES[@]} data files and $media images and fonts answer 200."

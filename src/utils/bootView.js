@@ -12,7 +12,7 @@ export const BOOT_TABS = Object.freeze(["dashboard", "household", "outlook", "po
 export const BOOT_SUBS = Object.freeze({
   // Poverty only while its figures are shown (povertyFigures.js), as PopulationImpactView
   dashboard: Object.freeze(["finances", "all", "age", "living", ...(POVERTY_FIGURES_SHOWN ? ["poverty"] : [])]),
-  outlook: Object.freeze(["living", "poverty", "forecast"]),
+  outlook: Object.freeze(["living", "poverty", "forecast", "vintages"]),
 });
 // Old sub-tab names that now open another (App.jsx oldAgeSubGroup)
 const SUB_ALIASES = Object.freeze({ young: "age", pensioners: "age" });
