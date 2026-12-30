@@ -229,3 +229,11 @@ describe("ChartMoreInfo's employer NI revenue", () => {
     ).toBeInTheDocument();
   });
 });
+
+it("gives the carers' start year without assuming a month", () => {
+  const policy = detailsOf("carers_allowance_earnings_taper");
+  expect(inForceText(policy)).toBe("starts during 2030–31");
+  expect(inForceShort(policy)).toBe("during 2030–31");
+  expect(inForceIn(policy, 2029)).toBe(false);
+  expect(inForceIn(policy, 2030)).toBe(true);
+});

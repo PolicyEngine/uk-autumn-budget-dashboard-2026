@@ -338,3 +338,10 @@ describe("the revenue sentence's rounding", () => {
     expect(revenueSentence(2.36, "2028-29")).toBe("In 2028-29, the selected policies raise £2.4 billion for the government.");
   });
 });
+
+it("describes one small policy without balancing it against others", () => {
+  expect(revenueSentence(-0.048, "2027-28", 1)).toBe("In 2027-28, the selected policy costs the government £50 million.");
+  expect(revenueSentence(0.048, "2027-28", 1)).toContain("policy raises £50 million");
+  expect(revenueSentence(0, "2027-28", 1)).toContain("policy changes no revenue");
+  expect(revenueSentence(-0.048, "2027-28", 2)).toContain("roughly balance");
+});

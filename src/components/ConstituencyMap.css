@@ -98,7 +98,7 @@
 
 .search-results {
   position: absolute;
-  z-index: 10;
+  z-index: 11; /* Above the zoom controls when the list overlaps the map. */
   width: 100%;
   margin-top: 4px;
   background: var(--c-surface);

@@ -266,3 +266,20 @@ describe("helpers", () => {
     expect(obrValue({ obr_static: NaN, obr_behavioural: NaN }, true)).toBeNull();
   });
 });
+
+it("backs the property comparison label where it crosses grid lines on a phone", async () => {
+  const { vi } = await import("vitest");
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  const width = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 375 });
+  try {
+    const property = { id: "property_income_rates_up", name: "Property income", pe: 0.4, obr: null, notComparable: "Different bases" };
+    const { container } = chart({ rows: [...rows, property] });
+    const row = rowEl(container, property.id);
+    const label = row.querySelector(".obr-dumbbell-missing");
+    expect(label).toHaveAttribute("paint-order", "stroke");
+    expect(label.getAttribute("stroke")).toBe(row.querySelector(".obr-dumbbell-value").getAttribute("stroke"));
+  } finally {
+    width.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

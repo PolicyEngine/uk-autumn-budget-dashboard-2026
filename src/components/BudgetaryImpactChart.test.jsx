@@ -176,3 +176,17 @@ describe("what the revenue chart's About says of its net line", () => {
     );
   });
 });
+
+it("reports a single selected policy's small cost", () => {
+  const measure = catalogue.displayable[0];
+  render(
+    <MeasureCatalogueProvider catalogue={catalogue}>
+      <BudgetaryImpactChart
+        selectedPolicies={[measure.id]}
+        selectedYear={YEAR}
+        data={[{ year: YEAR, [measure.seriesKey]: -0.048, netImpact: -0.048 }]}
+      />
+    </MeasureCatalogueProvider>,
+  );
+  expect(screen.getByText(/selected policy costs the government £50 million/)).toBeInTheDocument();
+});

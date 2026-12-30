@@ -337,10 +337,11 @@ function OBRDumbbellChart({ rows, yearLabel, obrKind = "static", scale = "bn", c
     );
   };
 
-  const missingLabel = (text, side, cx, cy, key) => (
+  const missingLabel = (text, side, cx, cy, key, background) => (
     <text
       key={key}
       className="obr-dumbbell-missing"
+      {...halo(background)}
       x={side === "left" ? cx - labelGap : cx + labelGap}
       y={cy}
       dy="0.35em"
@@ -369,7 +370,7 @@ function OBRDumbbellChart({ rows, yearLabel, obrKind = "static", scale = "bn", c
     const differenceText = row.status ? "" : difference === null ? "—" : formatDifference(difference, decimals);
 
     if (row.status) {
-      parts.push(missingLabel(row.status, "right", plotLeft - labelGap, cy, "status"));
+      parts.push(missingLabel(row.status, "right", plotLeft - labelGap, cy, "status", background));
     } else if (pePart && obrPart) {
       const xPe = x(row.xPe);
       const xObr = x(row.xObr);
@@ -407,7 +408,7 @@ function OBRDumbbellChart({ rows, yearLabel, obrKind = "static", scale = "bn", c
         );
       }
     } else if (pct && row.noBase) {
-      parts.push(missingLabel(`Official costing ${formatBn(row.obr)}: no % to show`, "right", plotLeft - labelGap, cy, "missing"));
+      parts.push(missingLabel(`Official costing ${formatBn(row.obr)}: no % to show`, "right", plotLeft - labelGap, cy, "missing", background));
     } else if (pePart || obrPart) {
       const value = pePart ? row.xPe : row.xObr;
       const cx = x(value);
@@ -425,10 +426,10 @@ function OBRDumbbellChart({ rows, yearLabel, obrKind = "static", scale = "bn", c
       }
       parts.push(
         valueLabel(valueText, labelSide, cx, cy, pePart ? PE_LABEL_COLOUR : OBR_LABEL_COLOUR, "label", background),
-        missingLabel(missingText, otherSide, cx + (otherSide === "right" ? 2 : -2), cy, "missing"),
+        missingLabel(missingText, otherSide, cx + (otherSide === "right" ? 2 : -2), cy, "missing", background),
       );
     } else {
-      parts.push(missingLabel(pct && isValue(row.pe) ? (row.notComparable ? "Not comparable" : "Not in the official costings") : "Not yet published", "right", plotLeft - labelGap, cy, "missing"));
+      parts.push(missingLabel(pct && isValue(row.pe) ? (row.notComparable ? "Not comparable" : "Not in the official costings") : "Not yet published", "right", plotLeft - labelGap, cy, "missing", background));
     }
 
     // A disc in the row's background behind the ring keeps lines out of it;

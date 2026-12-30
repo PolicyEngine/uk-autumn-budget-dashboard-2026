@@ -15,7 +15,7 @@ import { consistentRound } from "./householdImpactApi";
 import { CALCULATOR_ONLY_MEASURES } from "./calculatorOnlyMeasures";
 import { CHART_COLOURS } from "./chartTheme";
 import { policyDetailsFor, shortNameOf } from "./policyDetails";
-import { inForceIn } from "./legendMembership";
+import { inForceIn, inForceShort } from "./legendMembership";
 
 export const MINUS = "−";
 
@@ -238,6 +238,7 @@ export const INTERACTION_THRESHOLD = 1;
 export function outOfForceReason(measure, year) {
   const policy = policyDetailsFor(measure);
   if (!policy?.inForce || year === null || year === undefined || inForceIn(policy, Number(year))) return null;
+  if (policy.inForce.fiscalYearStartOnly) return `Starts ${inForceShort(policy)}`;
   const { from, to } = policy.inForce;
   const fy = (month) => {
     const [y, m] = month.split("-").map(Number);

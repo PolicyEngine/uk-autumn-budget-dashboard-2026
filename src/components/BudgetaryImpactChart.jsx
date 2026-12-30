@@ -278,7 +278,11 @@ function BudgetaryImpactChart({ data, selectedYear, selectedPolicies = [] }) {
           {/* One plain sentence for the selected year; what the chart
               measures is in About this chart */}
           <p className="chart-description">
-            {(noRevenue ? null : revenueSentence(data.find((point) => point.year === selectedYear)?.netImpact, fiscalYearTick(selectedYear))) ?? CHART_DESCRIPTION}
+            {(noRevenue ? null : revenueSentence(
+              data.find((point) => point.year === selectedYear)?.netImpact,
+              fiscalYearTick(selectedYear),
+              displayable.filter(({ id }) => selectedPolicies.includes(id)).length,
+            )) ?? CHART_DESCRIPTION}
             {laterRevenue && <span className="later-years-note"> {laterRevenue}</span>}
           </p>
         </div>

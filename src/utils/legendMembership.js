@@ -98,6 +98,7 @@ const fiscalYear = (year) => `${year}-${String(year + 1).slice(-2)}`;
 export function inForceText(policy) {
   const window = policy?.inForce;
   if (!window) return null;
+  if (window.fiscalYearStartOnly) return `starts ${inForceShort(policy)}`;
   const { from, to } = window;
   const fromYear = Number(from.slice(0, 4));
   if (to && from.slice(5) === "10" && to.slice(5) === "03" && Number(to.slice(0, 4)) === fromYear + 1) {
@@ -121,6 +122,7 @@ export function inForceShort(policy) {
   if (!window) return null;
   const { from, to } = window;
   const fromYear = Number(from.slice(0, 4));
+  if (window.fiscalYearStartOnly) return `during ${fiscalYear(fromYear).replace("-", "–")}`;
   if (to && from.slice(5) === "10" && to.slice(5) === "03" && Number(to.slice(0, 4)) === fromYear + 1) {
     return `winter ${fiscalYear(fromYear)}`;
   }

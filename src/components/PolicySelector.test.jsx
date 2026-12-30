@@ -139,3 +139,9 @@ describe("PolicySelector keyboard", () => {
     expect(pill).toHaveFocus();
   });
 });
+
+it("ignores unavailable IDs in a saved selection", () => {
+  render(<Harness initial={["bogus_id"]} />);
+  expect(open()).toHaveAccessibleName(/^Policies 0 of /);
+  expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+});

@@ -396,7 +396,8 @@ export const POLICY_DETAILS = [
     starts: "2030-31",
     affects: "Carers in England and Wales earning above the limit",
     type: "Benefit",
-    inForce: { from: "2030-04" },
+    // April bounds the model year. HCWS421 (27 October 2026) says "within 2030-31".
+    inForce: { from: "2030-04", fiscalYearStartOnly: true },
     source: {
       label: "Carer's Allowance",
       href: "https://www.gov.uk/carers-allowance",

@@ -24,3 +24,12 @@ describe("outOfForceReason: why a policy has no effect in the calculator's year 
     expect(outOfForceReason({ id: whd.id, description: whd.writtenFor }, 2026)).toBeNull();
   });
 });
+
+it("gives no April start date for the carers' taper", async () => {
+  const { outOfForceReason } = await import("./singleYear");
+  const { POLICY_DETAILS } = await import("./policyDetails");
+  const policy = POLICY_DETAILS.find((p) => p.id === "carers_allowance_earnings_taper");
+  const measure = { id: policy.id, description: policy.writtenFor };
+  expect(outOfForceReason(measure, 2029)).toBe("Starts during 2030–31");
+  expect(outOfForceReason(measure, 2030)).toBeNull();
+});

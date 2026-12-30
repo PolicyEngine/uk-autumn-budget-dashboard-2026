@@ -51,11 +51,18 @@ export function decileSentence(data, kind, later = null) {
 }
 
 /** The revenue chart's line for the selected year; null without a figure. */
-export function revenueSentence(net, yearLabel) {
+export function revenueSentence(net, yearLabel, selectedCount) {
   if (net == null || !Number.isFinite(net)) return null;
   // The chart's own rounding (moneyFormat: £m to the nearest £5m under
   // £1bn, £bn to one decimal), in words, so text and tooltip agree
   const bn = formatBnOrM(Math.abs(net)).replace(/m$/, " million").replace(/bn$/, " billion");
+  if (selectedCount === 1) {
+    const subject = `In ${yearLabel}, the selected policy`;
+    if (Math.abs(net) < 0.0005) return `${subject} changes no revenue.`;
+    return net > 0
+      ? `${subject} raises ${bn} for the government.`
+      : `${subject} costs the government ${bn}.`;
+  }
   // Exactly nothing (a measure not in force that year) is not "roughly balance"
   if (Math.abs(net) < 0.0005) return `In ${yearLabel}, the selected policies change no revenue.`;
   if (Math.abs(net) < 0.05) return `In ${yearLabel}, the selected policies roughly balance: they neither raise nor cost much revenue.`;

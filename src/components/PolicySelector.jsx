@@ -90,10 +90,10 @@ function PolicySelector({ policies: providedPolicies, selectedPolicies, onPolicy
     };
   }, [isExpanded]);
 
-  const selectedCount = selectedPolicies.length;
   const ids = policies.map((policy) => policy.id);
-  const allSelected = ids.every((id) => selectedPolicies.includes(id));
-  const noneSelected = !ids.some((id) => selectedPolicies.includes(id));
+  const selectedCount = ids.filter((id) => selectedPolicies.includes(id)).length;
+  const allSelected = selectedCount === ids.length;
+  const noneSelected = selectedCount === 0;
   const selectAllRef = useRef(null);
   const clearRef = useRef(null);
   // After Select all or Clear, focus goes to the other button once the

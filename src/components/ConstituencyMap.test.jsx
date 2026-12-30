@@ -901,3 +901,10 @@ describe("exportMapAsSvg", () => {
     });
   });
 });
+
+it("stacks search results above overlapping zoom controls", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(`${__dirname}/ConstituencyMap.css`, "utf8");
+  const layer = (name) => Number(css.split(`\n.${name} {`)[1].split("}")[0].match(/z-index:\s*(\d+)/)[1]);
+  expect(layer("search-results")).toBeGreaterThan(layer("map-controls-container"));
+});
