@@ -11,6 +11,8 @@ it("matches every unmodelled costing to Treasury Table 6.1", () => {
   ]));
 
   for (const { id, costings } of UNMODELLED_MEASURES) {
+    const uniqueRows = new Set(costings.map(({ row }) => row));
+    expect(uniqueRows.size, `${id}: duplicate Table 6.1 costing row`).toBe(costings.length);
     for (const { row, values } of costings) {
       expect(values, `${id}, Table 6.1 row ${row}`).toHaveLength(COSTING_YEARS.length);
       for (const [index, year] of COSTING_YEARS.entries()) {
