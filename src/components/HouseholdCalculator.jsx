@@ -943,7 +943,7 @@ function HouseholdCalculator({
     // One calculation at a time; nothing to ask without a policy
     if (running || noneSelected) return;
     setSubmitted({ inputs, year, policies: requestPolicies, at: Date.now(), household: presetId ?? "yours" });
-    trackEvent("household_calculated", { household: presetId ?? "yours", year, policy_count: requestPolicies.length });
+    trackEvent("household_calculated", { household: presetId === null ? "yours" : "example", year, policy_count: requestPolicies.length });
     // On a phone the results start screens below the button: bring the
     // waiting message into view, so pressing Calculate visibly does something
     requestAnimationFrame(() => {

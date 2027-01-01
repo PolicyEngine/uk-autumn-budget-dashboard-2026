@@ -13,7 +13,7 @@
  * | Event                | When                                         | Parameters |
  * | -------------------- | -------------------------------------------- | ---------- |
  * | view_opened          | A view's tab (or a link to a view) opens it   | view, sub |
- * | household_calculated | Calculate on the Household calculator        | household (a preset's id or "yours"), year, policy_count |
+ * | household_calculated | Calculate on the Household calculator        | household ("example" or "yours"), year, policy_count |
  * | report_downloaded    | A link that downloads a file is clicked      | file (its name) |
  * | policy_brief_opened  | A link to one of our posts is clicked        | slug, placement (policies, methodology or other) |
  * | outbound_click       | A link to another site is clicked            | url, target_hostname |
