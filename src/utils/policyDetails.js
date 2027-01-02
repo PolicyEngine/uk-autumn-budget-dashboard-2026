@@ -388,6 +388,7 @@ export const POLICY_DETAILS = [
     ],
     details: [
       "Applies the taper to carers' weekly net earnings in the survey.",
+      "The earnings limit is £228 a week in 2030-31 and £234 in 2031-32, on the OBR's wage forecast.",
       "The taper starts within 2030-31, on a date still to come, so the model counts half that year.",
       "Carers the limit kept out claim at the data's 60% take-up.",
       "On Universal Credit, the allowance counts in full as unearned income, so a carer gains nothing.",

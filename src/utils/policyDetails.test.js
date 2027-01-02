@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import fc from "fast-check";
 import { measureSummary, POLICY_DETAILS, policyDetailsFor, withPolicyDetails } from "./policyDetails";
+import { parameterTableFor } from "./policyParameters";
 
 // The catalogue decides which measures exist, their names, descriptions,
 // order and colours (#104); a details entry only adds a card's text, and
@@ -108,6 +109,37 @@ it("has an entry written for each candidate measure's published description, byt
     expect(entry.writtenFor, id).toBe(file.measures[id].description);
     expect(policyDetailsFor({ id, description: file.measures[id].description }), id).not.toBeNull();
   }
+});
+
+// The page joins each card's text, and its "What changes" table, to the
+// description in the publication manifest, which each measure's receipt
+// signs, not to reforms.py or policy_parameters.json. The test above
+// compares those with each other only, so it passes when all of them are
+// reworded and the manifest is not, and the card is then left with the bare
+// description (#343). A new wording has to arrive with the manifest that
+// carries it.
+it("shows each published measure's card text and table: both were written for the description the manifest carries", () => {
+  const read = (name) => JSON.parse(readFileSync(join(__dirname, "..", "..", "public", "data", name), "utf8"));
+  const tables = read("policy_parameters.json");
+  const published = Object.entries(read("manifest.json").measures).filter(
+    ([id, entry]) => ["approved", "provisional"].includes(entry.status) && KNOWN_IDS.includes(id),
+  );
+  expect(published.length).toBeGreaterThan(0);
+  for (const [id, { description }] of published) {
+    expect(policyDetailsFor({ id, description }), `${id}: card text`).not.toBeNull();
+    if (tables.measures[id]) expect(parameterTableFor(tables, { id, description }), `${id}: table`).not.toBeNull();
+  }
+});
+
+// About this result gives the limit the costing uses in the years it costs,
+// which the model writes to policy_parameters.json (#343)
+it("gives the Carer's Allowance earnings limit of the years costed", () => {
+  const file = JSON.parse(readFileSync(join(__dirname, "..", "..", "public", "data", "policy_parameters.json"), "utf8"));
+  const limits = file.measures.carers_allowance_earnings_taper.rows[0].figures.earnings_limit;
+  const { details } = POLICY_DETAILS.find((policy) => policy.id === "carers_allowance_earnings_taper");
+  const text = details.find((point) => point.startsWith("The earnings limit is"));
+  const said = [...text.matchAll(/£(\d+)(?: a week)? in (\d{4}-\d{2})/g)].map(([, pounds, year]) => [year, Number(pounds)]);
+  expect(Object.fromEntries(said)).toEqual(limits);
 });
 
 // Every card the page publishes is complete and parallel: a plain one-line
