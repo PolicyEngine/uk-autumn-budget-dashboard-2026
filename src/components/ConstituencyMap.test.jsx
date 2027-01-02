@@ -14,6 +14,7 @@ import { downloadFile, downloadSvg } from "../utils/downloadFile";
 import { exportMapAsSvg } from "../utils/exportMapAsSvg";
 import { resetGeographyCache } from "../hooks/useGeographyData";
 import {
+  INCOMPLETE_FILL,
   NO_DATA_FILL,
   NO_DATA_STROKE,
 } from "../utils/geography/palette";
@@ -865,7 +866,7 @@ describe("exportMapAsSvg", () => {
       window.history.replaceState({}, "", "/");
     });
 
-    it("counts a policy with no constituency rows as zero, and marks its seats approximate", async () => {
+    it("hatches the seats a policy has no figure for, with a key entry, count, legend and table that agree", async () => {
       vi.stubGlobal("fetch", geographyFetch({ "/data/constituency.csv": withSingles() }));
       const { container } = render(
         <ConstituencyMap selectedPolicies={["fuel_duty_freeze", "rail_fares_freeze"]} selectedYear={2029} policies={POLICIES} />,
@@ -874,11 +875,38 @@ describe("exportMapAsSvg", () => {
         expect(container.querySelectorAll("path.constituency-path[data-state]")).toHaveLength(8),
       );
       const states = [...container.querySelectorAll("path.constituency-path[data-state]")].map((path) => path.getAttribute("data-state"));
-      // Fuel duty has no rows: every seat with a published figure is approximate
+      // Fuel duty has no rows: every seat with a published figure leaves it out
       expect(states).not.toContain("reported");
-      expect(states).toContain("approximate");
+      expect(states).not.toContain("approximate");
+      const hatched = states.filter((state) => state === "incomplete").length;
+      expect(hatched).toBeGreaterThan(0);
+      expect(container.querySelectorAll(`path.constituency-path[fill="${INCOMPLETE_FILL}"]`)).toHaveLength(hatched);
+      expect(container.querySelector("#withheld-hatch")).not.toBeNull();
+      // The key's entry covers exactly the hatched seats
+      const chip = screen.getByRole("button", { name: `Incomplete: the figure leaves out a policy we do not publish there: ${hatched} seats` });
+      expect(chip.querySelector(`rect[fill="${INCOMPLETE_FILL}"]`)).not.toBeNull();
+      // So does the exported map's legend
+      expect(container.querySelector(`.map-legend rect[fill="${INCOMPLETE_FILL}"]`)).not.toBeNull();
+      // The sentence claims no gain or loss from them
+      expect(container.querySelector(".chart-header .chart-description").textContent).toMatch(
+        new RegExp(`^No constituency has a complete figure in 2029-30: ${hatched} leave out a policy we do not publish there`),
+      );
+      // The table gives the partial figure, marked, with no rank
+      fireEvent.click(screen.getByRole("button", { name: /^Options:/ }));
+      fireEvent.click(screen.getByRole("radio", { name: "Table" }));
+      const table = await screen.findByRole("table");
+      expect(within(table).getAllByText("incomplete")).toHaveLength(hatched);
+      expect([...table.querySelectorAll("td.ctable-col-rank")].every((cell) => cell.textContent === "")).toBe(true);
+      expect(container.querySelector(".ctable-count")).toHaveTextContent(`${hatched} incomplete`);
+      window.history.replaceState({}, "", "/");
       expect(screen.queryByRole("button", { name: /^Policy:/ })).toBeNull();
       expect(screen.queryByText(/combination of policies are not published/)).toBeNull();
+    });
+
+    it("shows no Incomplete entry when every policy has a figure or none is stacked", async () => {
+      const { container } = await renderMap();
+      expect(screen.queryByRole("button", { name: /^Incomplete/ })).toBeNull();
+      expect(container.querySelector(`.map-legend rect[fill="${INCOMPLETE_FILL}"]`)).toBeNull();
     });
 
     it("places the key beside the map from 640px, and under it on a phone", async () => {

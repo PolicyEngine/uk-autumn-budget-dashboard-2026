@@ -29,6 +29,8 @@ export const OUTCOME_DESCRIPTIONS = Object.freeze({
 export const TIER_LABELS = Object.freeze({
   reported: "Reported",
   approximate: "Approximate",
+  // Only a page sum of several policies (stack.js), never a published row
+  incomplete: "Incomplete",
   withheld: "Not published",
 });
 
@@ -37,6 +39,7 @@ export const TIER_DESCRIPTIONS = Object.freeze({
   reported: "Reported",
   approximate:
     "Approximate: few survey households, so the interval understates the uncertainty",
+  incomplete: "Incomplete: leaves out a policy not published there",
   withheld: "Not published, to protect survey respondents' confidentiality.",
 });
 

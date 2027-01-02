@@ -191,6 +191,9 @@ function readRow(line, number, level) {
   });
 }
 
+/** The reason given to a published zero that is shown as no data (below). */
+export const TOO_FEW_AFFECTED = "too_few_affected";
+
 /**
  * A policy whose every published seat in a year is exactly zero while
  * other seats are withheld says nothing about where it lands: the seats
@@ -212,8 +215,8 @@ export function hideUninformativeZeros(rows) {
   return rows.map((row) => {
     const group = groups.get(`${row.reform}|${row.year}|${row.outcome}`);
     if (row.tier === "withheld" || group.withheld === 0 || group.nonZero > 0) return row;
-    const cells = Object.freeze({ ...row.cells, value: "", lo: "", hi: "", direction: "", tier: "withheld", reason: "too_few_affected", support_band: "" });
-    return Object.freeze({ ...row, cells, value: "", lo: "", hi: "", direction: "", tier: "withheld", reason: "too_few_affected", supportBand: "" });
+    const cells = Object.freeze({ ...row.cells, value: "", lo: "", hi: "", direction: "", tier: "withheld", reason: TOO_FEW_AFFECTED, support_band: "" });
+    return Object.freeze({ ...row, cells, value: "", lo: "", hi: "", direction: "", tier: "withheld", reason: TOO_FEW_AFFECTED, supportBand: "" });
   });
 }
 

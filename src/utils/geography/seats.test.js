@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { parseGeographyTable } from "./parse";
 import {
   CATEGORY_COLOURS,
+  INCOMPLETE_FILL,
   NO_DATA_FILL,
 } from "./palette";
 import { TOO_UNCERTAIN } from "./classify";
+import { indexRows } from "./rows";
 import { cardLines, constituencySentence, describeSeat, drawnAsNoData, movesNoSeat, seatCard, noSeatMovedNote, seatStates, seatStyle, seatSummary } from "./seats";
 import { geographyFixture } from "../../test/geographyFixture";
 import { CHART_COLOURS } from "../chartTheme";
@@ -145,6 +147,54 @@ describe("a seat's card", () => {
     const parts = seatCard({ feature: features[0], state, table, measures: measures.filter((m) => m.id !== "threshold_freeze"), ...shown, label: "All policies" });
     expect(parts.label).toBe("All policies");
     expect(parts.policiesHeading).toBe("Of which");
+  });
+});
+
+describe("a seat whose sum leaves out a policy", () => {
+  const row = { tier: "incomplete", direction: "", outcome: "average_change", value: "30", lo: "20", hi: "40", areaName: "A", areaCode: "a", note: "Incomplete: leaves out B, not published here" };
+  const incomplete = { kind: "incomplete", row, category: null };
+  const seat = (direction, value) => ({ kind: "reported", category: null, row: { tier: "reported", direction, value, areaName: "X" } });
+  const said = (list) => constituencySentence(new Map(list.map((state, i) => [String(i), state])), { outcome: "average_change", yearLabel: "2028-29", several: true });
+
+  it("is hatched whatever its partial figure, apart from No data and every colour", () => {
+    expect(seatStyle(incomplete, () => CHART_COLOURS.gain).fill).toBe(INCOMPLETE_FILL);
+    expect(INCOMPLETE_FILL).not.toBe(NO_DATA_FILL);
+    expect(drawnAsNoData(incomplete)).toBe(false);
+    expect(seatSummary(incomplete)).toBe("+£30 (incomplete)");
+  });
+
+  it("has a card that gives the partial figure in neither colour, and says what it leaves out", () => {
+    const card = seatCard({ feature: { properties: { GSScode: "a", Name: "A" } }, state: incomplete, table: constituency, reform: "stack:a+b", year: 2028, outcome: "average_change" });
+    expect(card.average).toMatchObject({ text: "+£30", sign: "zero" });
+    expect(card.note).toBe("Incomplete: leaves out B, not published here; 90% interval of the rest £20 to £40");
+  });
+
+  it("lists as not published exactly the policies the note says it leaves out", () => {
+    const base = { level: "constituency", areaCode: "a", areaName: "A", year: 2028, outcome: "average_change", direction: "", value: "", lo: "", hi: "", tier: "withheld" };
+    const table = indexRows("constituency", [
+      { ...base, reform: "a", tier: "reported", value: "30", lo: "20", hi: "40", direction: "gain" },
+      { ...base, reform: "b", reason: "disclosure_control" },
+      { ...base, reform: "c", reason: "too_few_affected" },
+    ]);
+    const measures = ["a", "b", "c"].map((id) => ({ id, name: id.toUpperCase() }));
+    const card = seatCard({ feature: { properties: { GSScode: "a", Name: "A" } }, state: incomplete, table, reform: "stack:a+b+c", year: 2028, outcome: "average_change", measures });
+    expect(card.byPolicy.map(({ name, text }) => [name, text])).toEqual([["A", "+£30"], ["B", "Not published"], ["C", "No data"]]);
+  });
+
+  it("is counted as neither a gain nor a loss", () => {
+    expect(said([seat("loss", "-5"), seat("gain", "5"), seat("loss", "-6"), incomplete, incomplete])).toBe(
+      "Households lose on average in 2 constituencies and gain in 1, and 2 leave out a policy we do not publish there.",
+    );
+    expect(said([seat("loss", "-5"), seat("too_close_to_call", "1"), incomplete, { kind: "no-data", row: null }])).toBe(
+      "Households lose on average in 1 constituency, 1 too close to call, 1 has too few survey households to show, and 1 leaves out a policy we do not publish there.",
+    );
+    expect(said([seat("too_close_to_call", "1"), incomplete])).toBe(
+      "Households' changes are too close to call in 1 constituency, and 1 leaves out a policy we do not publish there.",
+    );
+    expect(said([seat("gain", "5"), incomplete])).toBe(
+      "Households gain on average in the 1 constituency with a complete figure, by £5 a year; 1 leaves out a policy we do not publish there.",
+    );
+    expect(said([incomplete, incomplete])).toBe("No constituency has a complete figure in 2028-29: 2 leave out a policy we do not publish there.");
   });
 });
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { RANK_METRICS, rankConstituencies } from "../utils/constituencyRanking";
 import { formatFigure } from "../utils/geography/format";
+import { STACK_INCOMPLETE_NOTE } from "../utils/geography/stack";
 import Tip from "./Tip";
 import "./ConstituencyTable.css";
 
@@ -8,13 +9,16 @@ export const APPROXIMATE_MARK = "≈";
 export const APPROXIMATE_NOTE =
   "Approximate: few survey households, so the interval understates the uncertainty.";
 
+/** The mark on a figure that leaves out a policy (geography/stack.js). */
+export const INCOMPLETE_MARK = "†";
+
 const collator = new Intl.Collator("en-GB");
 
 /** A seat's state for the table: its row's tier, or no data. */
 function stateOf(row) {
   if (!row) return "no-data";
   if (row.tier === "withheld" || row.value === "") return "withheld";
-  return row.tier === "approximate" ? "approximate" : "reported";
+  return row.tier === "approximate" || row.tier === "incomplete" ? row.tier : "reported";
 }
 
 function Figure({ row, outcome, approximateNote = APPROXIMATE_NOTE }) {
@@ -32,6 +36,14 @@ function Figure({ row, outcome, approximateNote = APPROXIMATE_NOTE }) {
         </Tip>
       )}
       {formatFigure(outcome, row.value)}
+      {state === "incomplete" && (
+        <Tip content={row.note ?? STACK_INCOMPLETE_NOTE}>
+          <span className="ctable-approximate">
+            <span aria-hidden="true"> {INCOMPLETE_MARK}</span>
+            <span className="visually-hidden"> incomplete</span>
+          </span>
+        </Tip>
+      )}
     </>
   );
 }
@@ -47,7 +59,8 @@ const COLUMNS = [
  * The constituency card's Table view: every constituency, filtered by the
  * card's search box (`query`, a name or region), sortable by name, region or the change (largest gain
  * first by default). Constituencies without a figure keep the foot of the
- * list whichever way the change is sorted, with why there is none.
+ * list whichever way the change is sorted, with why there is none; those
+ * whose figure leaves out a policy come just above them, with no rank.
  *
  * Ported from María Juaristi's table in the high value council tax
  * surcharge map (PolicyEngine/uk-mansion-tax,
@@ -85,9 +98,10 @@ export default function ConstituencyTable({ entries, metric, query = "", approxi
     const byName = (a, b) => collator.compare(a.name, b.name);
     return list.sort((a, b) => {
       if (sort.key === "value") {
-        const aNone = a.value === null;
-        const bNone = b.value === null;
-        if (aNone || bNone) return aNone - bNone || byName(a, b);
+        // Complete figures, then incomplete ones, then seats with none
+        const group = (row) => (row.value === null ? 2 : row.row?.tier === "incomplete" ? 1 : 0);
+        if (group(a) !== group(b)) return group(a) - group(b);
+        if (a.value === null) return byName(a, b);
         return sort.dir * (a.value - b.value) || byName(a, b);
       }
       return (
@@ -99,7 +113,7 @@ export default function ConstituencyTable({ entries, metric, query = "", approxi
   }, [rows, query, sort]);
 
   const counts = useMemo(() => {
-    const tally = { reported: 0, approximate: 0, withheld: 0 };
+    const tally = { reported: 0, approximate: 0, incomplete: 0, withheld: 0 };
     for (const row of rows) {
       const state = stateOf(row.row);
       if (state in tally) tally[state] += 1;
@@ -122,6 +136,7 @@ export default function ConstituencyTable({ entries, metric, query = "", approxi
         <p className="ctable-count" aria-live="polite">
           {shown.length} of {rows.length} constituencies; {counts.reported} reported
           {counts.approximate > 0 && `, ${counts.approximate} approximate`}
+          {counts.incomplete > 0 && `, ${counts.incomplete} incomplete`}
           {counts.withheld > 0 && `, ${counts.withheld} not published`}
         </p>
       </div>
@@ -180,6 +195,11 @@ export default function ConstituencyTable({ entries, metric, query = "", approxi
       {counts.approximate > 0 && (
         <p className="ctable-note">
           {APPROXIMATE_MARK} {approximateNote}
+        </p>
+      )}
+      {counts.incomplete > 0 && (
+        <p className="ctable-note">
+          {INCOMPLETE_MARK} {STACK_INCOMPLETE_NOTE}
         </p>
       )}
     </div>

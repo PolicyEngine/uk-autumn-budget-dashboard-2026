@@ -5,7 +5,9 @@
  * Ported from PR #11 (Max Ghenis) to the published results by area: each
  * constituency has one published row per outcome, and only a row with a
  * figure (reported or approximate) is ranked. A withheld seat, or one with
- * no row, has no rank, and is listed in the CSV without a figure.
+ * no row, has no rank, and is listed in the CSV without a figure. Nor has a
+ * seat whose sum of several policies leaves one out (tier `incomplete`,
+ * geography/stack.js): it is listed with its partial figure.
  */
 
 import { lookupRow } from "./geography/rows";
@@ -81,9 +83,9 @@ function compareDescending(field) {
  * @returns {Array<object>} copies of the ranked entries with `rank` and `tied`
  */
 export function rankConstituencies(entries, metric) {
-  const { field } = RANK_METRICS[metric];
+  const { field, outcome } = RANK_METRICS[metric];
   const sorted = entries
-    .filter((entry) => Number.isFinite(entry[field]))
+    .filter((entry) => Number.isFinite(entry[field]) && entry.rows?.[outcome]?.tier !== "incomplete")
     .sort(compareDescending(field));
 
   const ranked = sorted.map((entry, index) => ({ ...entry, rank: index + 1 }));
