@@ -1,9 +1,8 @@
 /**
  * Google Analytics 4, as policyengine.org's own pages send it: the same
  * property, so the dashboard's visits sit beside the site's (the page is
- * served at policyengine.org/uk/autumn-budget-2026). The layout loads gtag
- * in a production build only; in tests and `next dev` every call here does
- * nothing.
+ * served at policyengine.org/uk/autumn-budget-2026). The layout no longer loads
+ * gtag. Without `window.gtag`, the event helpers send no analytics.
  *
  * Every event, the page view included, carries `tool_name` (TOOL_NAME), as
  * every PolicyEngine tool's does: Teamverse's Tools performance report
